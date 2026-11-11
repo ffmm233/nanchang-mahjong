@@ -1,0 +1,739 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f2e9">
+  <meta name="description" content="按黄金岛玩法练习南昌麻将出牌，比较听牌和可用余张。">
+  <title>南昌麻将 · 出牌练习</title>
+  <style>:root {
+  color-scheme: light;
+  --ink: #172c26;
+  --muted: #52645b;
+  --line: #dedbd0;
+  --paper: #f5f2e9;
+  --white: #fffdf6;
+  --deep: #113a2e;
+  --jade: #235140;
+  --lime: #e8efb6;
+  font-family: "Instrument Sans", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  font-synthesis: none;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; min-width: 280px; }
+button, textarea { font: inherit; }
+button { cursor: pointer; }
+a { color: inherit; text-underline-offset: .24em; }
+:focus-visible { outline: 3px solid #b7772b; outline-offset: 4px; }
+[hidden] { display: none !important; }
+.masthead { border-bottom: 1px solid var(--line); }
+.masthead-inner, main { width: min(1080px, calc(100% - 64px)); margin: 0 auto; }
+.masthead-inner { min-height: 72px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.brand { display: flex; align-items: center; gap: 11px; font-size: 16px; font-weight: 720; letter-spacing: .05em; }
+.brand-mark { display: grid; place-items: center; width: 36px; height: 38px; color: #f6f3d9; background: var(--jade); border-radius: 7px; box-shadow: inset 0 -3px #15382e; font-family: "Songti SC", SimSun, serif; font-size: 23px; }
+.brand-detail { margin-left: 9px; font-size: 13px; color: var(--muted); font-weight: 550; }
+.quiet-button { min-height: 42px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #cbcfc1; border-radius: 8px; color: var(--ink); padding: 8px 13px; background: var(--white); font-size: 14px; font-weight: 650; }
+.quiet-button:hover { background: #ebece0; }
+.book-icon { width: 13px; height: 15px; border: 1.5px solid currentColor; border-radius: 2px; position: relative; }
+.book-icon::after { content: ""; position: absolute; left: 3px; right: 2px; top: 4px; height: 1px; background: currentColor; box-shadow: 0 3px currentColor; }
+.intro { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; padding: 49px 0 30px; }
+.variant { color: #45634f; letter-spacing: .14em; font-size: 12px; font-weight: 720; margin: 0 0 9px; }
+h1, h2 { margin: 0; }
+h1 { font-size: clamp(38px, 5vw, 63px); letter-spacing: -.055em; line-height: 1.11; font-weight: 800; }
+.intro-description { margin: 13px 0 0; color: var(--muted); line-height: 1.6; font-size: 15px; }
+.progress-box { width: min(235px, 32%); padding: 12px 15px 14px; background: var(--white); border: 1px solid var(--line); border-radius: 11px; }
+.progress-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+.progress-top strong { font-size: 15px; color: var(--ink); font-variant-numeric: tabular-nums; }
+progress { display: block; width: 100%; height: 5px; appearance: none; border: 0; overflow: hidden; border-radius: 99px; margin-top: 9px; background: #e4e8da; accent-color: #678454; }
+progress::-webkit-progress-bar { background: #e4e8da; }
+progress::-webkit-progress-value { background: #678454; border-radius: 99px; }
+progress::-moz-progress-bar { background: #678454; }
+.table { isolation: isolate; position: relative; overflow: hidden; color: #fbfaed; padding: 29px clamp(14px, 3.5vw, 38px) 26px; border-radius: 21px; background: radial-gradient(ellipse at 77% 3%, #285746 0%, transparent 62%), var(--deep); box-shadow: 0 12px 28px #223e2b1a; }
+.table::before { content: ""; position: absolute; inset: 0; z-index: -1; opacity: .14; background-image: repeating-linear-gradient(125deg, #c2d5b130 0 1px, transparent 1px 14px); pointer-events: none; mask-image: linear-gradient(110deg, transparent 24%, #000 100%); }
+.table-head { display: flex; gap: 14px; align-items: center; justify-content: space-between; }
+.question-number { margin: 0 0 7px; color: #c7d9aa; font-size: 12px; font-weight: 700; letter-spacing: .11em; }
+.table h2 { font-size: clamp(25px, 3.5vw, 36px); letter-spacing: -.045em; font-weight: 780; }
+.jing-rack { display: flex; gap: 11px; padding: 8px 11px; border-radius: 12px; border: 1px solid #adc5ae4d; background: #0e30246b; }
+.jing-item { display: grid; grid-template-columns: auto auto; gap: 6px; align-items: center; font-size: 12px; color: #ebf0d7; }
+.jing-item + .jing-item { border-left: 1px solid #adc5ae4d; padding-left: 10px; }
+.hand-area { margin-top: 29px; padding: 15px 16px 20px; background: #0a251c73; border: 1px solid #bbd0ac2b; border-radius: 14px; }
+.hand-heading { display: flex; justify-content: space-between; gap: 8px; margin: 0 0 14px; color: #d2dfc6; font-size: 12px; }
+.hand-heading span:first-child { font-weight: 700; }
+.hand { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 6px; justify-items: stretch; }
+.tile { --face: #fffcec; position: relative; display: grid; place-items: center; min-width: 0; min-height: 0; width: 100%; aspect-ratio: .73; padding: 2px; border: 1px solid #d5d4b7; border-bottom: 4px solid #b5bd9b; border-radius: 6px; color: #233d31; background: var(--face); box-shadow: 0 2px 2px #061d1590; overflow: hidden; }
+button.tile { transition: transform .15s ease, border-color .15s ease, background .15s ease; }
+button.tile:hover:enabled { transform: translateY(-3px); border-color: #e5edaa; }
+button.tile[aria-pressed="true"] { transform: translateY(-5px); border-color: #ead47a; --face: #f8e7a7; box-shadow: 0 0 0 2px #eed886, 0 3px 3px #061d15; }
+button.tile:disabled { cursor: default; opacity: 1; }
+.tile .face { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; pointer-events: none; }
+.tile .rank { font-family: "Songti SC", "Noto Serif CJK SC", SimSun, serif; font-size: clamp(13px, 2vw, 24px); font-weight: 800; }
+.tile .suit { font-size: clamp(10px, 1.35vw, 15px); font-weight: 750; margin-top: 2px; color: #a03733; }
+.tile .honor { font-family: "Songti SC", "Noto Serif CJK SC", SimSun, serif; font-size: clamp(18px, 2.75vw, 31px); font-weight: 800; }
+.tile .honor-red { color: #ad3e35; }
+.tile .honor-green { color: #24704b; }
+.tile .honor-white { color: #345578; }
+.tile .pip-face { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: 10%; place-items: center; width: 68%; aspect-ratio: .85; }
+.pip { width: 100%; border: 1px solid #284c5b; aspect-ratio: 1; border-radius: 50%; background: #5892a0; box-shadow: inset 0 0 0 1px #fcf7df; }
+.pip.red { background: #b64741; border-color: #993732; }
+.pip.green { background: #477650; border-color: #336346; }
+.pip.bamboo { height: 100%; width: 64%; border: 0; border-radius: 3px; background: #2d6844; box-shadow: inset 0 -1px #9fbe86; }
+.pip.bamboo.red { background: #aa4939; }
+.pip.solo { width: 68%; grid-area: 1 / 1 / 4 / 4; border-width: 2px; box-shadow: inset 0 0 0 2px #fff8df; }
+.pip.bamboo.solo { width: 25%; height: 70%; border: 0; box-shadow: inset 0 -3px #abc28a; }
+.jing-tag { position: absolute; top: 0; right: 0; color: #243829; background: #d7e9ac; font-size: 9px; line-height: 1; padding: 2px 3px; font-weight: 750; border-bottom-left-radius: 4px; }
+.jing-tag.secondary { background: #e9ddab; }
+.tile.small { width: 29px; aspect-ratio: .78; border-bottom-width: 2px; border-radius: 4px; box-shadow: none; }
+.tile.small .rank, .tile.small .honor { font-size: 15px; }
+.tile.small .suit { font-size: 8px; }
+.table-foot { display: flex; justify-content: space-between; gap: 15px; align-items: center; margin-top: 18px; }
+.table-foot p { color: #e3ecd2; margin: 0; font-size: 13px; line-height: 1.5; }
+.primary { min-height: 44px; padding: 9px 16px; border: 1px solid transparent; border-radius: 8px; color: #223422; background: var(--lime); font-weight: 760; font-size: 14px; flex-shrink: 0; }
+.primary span { margin-left: 6px; }
+.primary:hover:enabled { filter: brightness(1.07); }
+.primary:disabled { cursor: not-allowed; background: #3e6253; color: #d1ddc7; }
+.primary.green { color: #fffdf3; background: var(--jade); }
+.result { background: var(--white); border: 1px solid var(--line); border-radius: 15px; padding: 24px clamp(14px, 3.5vw, 30px); margin-top: 16px; }
+.result-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.result h2 { font-size: clamp(20px, 3.5vw, 29px); letter-spacing: -.03em; }
+.result-header p:not(.variant), .completion > p:not(.variant) { color: var(--muted); margin: 8px 0 0; font-size: 14px; line-height: 1.65; }
+.comparisons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
+.comparison { border: 1px solid #dde2d2; border-radius: 10px; padding: 12px 14px; background: #f5f6ec; }
+.comparison:only-child { grid-column: 1 / -1; }
+.comparison-title { margin: 0 0 9px; display: flex; justify-content: space-between; gap: 8px; align-items: baseline; font-size: 14px; }
+.comparison-title span { font-weight: 550; color: #4e6550; font-size: 12px; text-align: right; }
+.waits { display: flex; flex-wrap: wrap; gap: 5px 6px; }
+.wait-chip { display: inline-flex; gap: 5px; align-items: center; padding: 4px 7px; border-radius: 5px; background: #fffdf5; border: 1px solid #e1e0d3; font-size: 12px; white-space: nowrap; }
+.wait-chip b { color: #435f4c; font-weight: 650; }
+.small-print { margin: 12px 0 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
+.all-discards { margin-top: 13px; border-top: 1px solid var(--line); padding-top: 10px; font-size: 13px; }
+.all-discards summary { cursor: pointer; width: fit-content; font-weight: 680; }
+.discard-row { border-bottom: 1px solid #e8e7da; display: grid; grid-template-columns: 43px 56px 1fr; gap: 8px; align-items: baseline; padding: 8px 2px; line-height: 1.5; }
+.discard-row:last-child { border: 0; }
+.discard-row span:last-child { color: var(--muted); }
+.completion .primary { margin-top: 18px; }
+.footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin: 17px 0 30px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+dialog { width: min(690px, calc(100% - 20px)); max-height: min(760px, calc(100dvh - 24px)); padding: 0; color: var(--ink); background: var(--white); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 16px 65px #0a251c58; overflow: auto; }
+dialog::backdrop { background: #112a22a0; }
+.dialog-head, .dialog-actions { position: sticky; z-index: 1; background: var(--white); display: flex; align-items: center; padding: 12px 20px; gap: 8px; }
+.dialog-head { top: 0; border-bottom: 1px solid var(--line); justify-content: space-between; }
+.dialog-head h2 { font-size: 20px; }
+.close-button { min-width: 40px; min-height: 40px; font-size: 25px; border-radius: 7px; border: 1px solid var(--line); color: var(--ink); background: transparent; }
+.dialog-actions { bottom: 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.dialog-content { padding: 14px 20px 20px; }
+.markdown { color: #294138; font-size: 14px; line-height: 1.7; }
+.markdown h2 { font-size: 23px; }
+.markdown h3 { font-size: 16px; margin: 1.1em 0 .35em; }
+.markdown p { margin: .45em 0; }
+.markdown ul { padding-left: 1.25em; margin: .35em 0; }
+.markdown li + li { margin-top: .35em; }
+#rule-edit { display: block; font-size: 14px; font-weight: 700; }
+#rule-editor { display: block; padding: 10px; margin-top: 8px; min-height: 210px; width: 100%; resize: vertical; font-size: 14px; line-height: 1.6; border: 1px solid #adb8a4; border-radius: 8px; color: var(--ink); background: #f8f8ef; }
+@media (max-width: 760px) {
+  .masthead-inner, main { width: calc(100% - 32px); }
+  .intro { padding: 33px 0 20px; }
+  .table { padding-top: 21px; }
+  .hand { grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 10px; max-width: 480px; margin-inline: auto; }
+  .tile .rank { font-size: clamp(15px, 3.5vw, 24px); }
+  .tile .suit { font-size: clamp(9px, 2.6vw, 15px); }
+  .tile .honor { font-size: clamp(20px, 5.2vw, 32px); }
+}
+@media (max-width: 510px) {
+  .masthead-inner { min-height: 59px; }
+  .masthead-inner, main { width: calc(100% - 24px); }
+  .brand { font-size: 14px; gap: 7px; }
+  .brand-mark { width: 31px; height: 33px; font-size: 21px; }
+  .brand-detail { margin-left: 5px; font-size: 11px; }
+  .intro { flex-wrap: wrap; gap: 13px; padding-top: 25px; }
+  .intro-description { margin-top: 7px; font-size: 13px; }
+  .progress-box { width: 100%; padding: 7px 10px 8px; }
+  progress { margin-top: 5px; height: 4px; }
+  .table { border-radius: 14px; padding-inline: 12px; padding-bottom: 15px; }
+  .table-head { gap: 5px; }
+  .jing-rack { padding: 5px 6px; gap: 6px; border-radius: 8px; }
+  .jing-item { gap: 4px; grid-template-columns: auto; justify-items: center; font-size: 10px; }
+  .jing-item + .jing-item { padding-left: 6px; }
+  .hand-area { margin-top: 16px; padding: 11px 7px 12px; }
+  .hand-heading { margin-bottom: 11px; }
+  .hand { gap: 7px 4px; }
+  .table-foot { margin-top: 13px; gap: 7px; }
+  .table-foot p { font-size: 12px; }
+  .primary { padding-inline: 11px; }
+  .comparisons { grid-template-columns: 1fr; gap: 8px; }
+  .result-header { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  button.tile { transition: none; }
+}
+</style>
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">南</span><span>南昌麻将<span class="brand-detail">练习室</span></span></div>
+      <button type="button" id="open-rules" class="quiet-button"><span class="book-icon" aria-hidden="true"></span>规则文档</button>
+    </div>
+  </header>
+  <main>
+    <section class="intro" aria-labelledby="page-title">
+      <div>
+        <p class="variant">黄金岛玩法</p>
+        <h1 id="page-title">出牌练习</h1>
+        <p class="intro-description">从这手牌里选一张打出，看看能听哪些牌。</p>
+      </div>
+      <div class="progress-box" aria-label="练习进度">
+        <div class="progress-top"><span>本轮进度</span><strong id="progress-text"></strong></div>
+        <progress id="progress" value="0"></progress>
+      </div>
+    </section>
+    <section id="practice" aria-label="出牌题目">
+      <div class="table">
+        <div class="table-head">
+          <div>
+            <p class="question-number" id="question-number"></p>
+            <h2>这手打哪张？</h2>
+          </div>
+          <div class="jing-rack" id="jing-rack" aria-label="本题精牌"></div>
+        </div>
+        <div class="hand-area">
+          <div class="hand-heading"><span>你的手牌</span><span>14 张 · 门清</span></div>
+          <div class="hand" id="hand" role="group" aria-label="选择一张手牌打出"></div>
+        </div>
+        <div class="table-foot">
+          <p id="selection-text" aria-live="polite">点一张牌选中，再确认出牌。</p>
+          <button id="submit" class="primary" type="button" disabled>确认出牌 <span aria-hidden="true">→</span></button>
+        </div>
+      </div>
+      <div id="result" class="result" hidden>
+        <div class="result-header">
+          <div>
+            <p class="variant" id="result-topic"></p>
+            <h2 id="result-title" tabindex="-1"></h2>
+            <p id="result-summary"></p>
+          </div>
+          <button id="next" class="primary green" type="button">下一题 <span aria-hidden="true">→</span></button>
+        </div>
+        <div class="comparisons" id="comparisons"></div>
+        <p class="small-print">余张按已知牌计算，是最多可能剩下的张数。</p>
+        <details class="all-discards">
+          <summary>查看所有出牌选项</summary>
+          <div id="all-discards"></div>
+        </details>
+      </div>
+    </section>
+    <section id="finished" class="result completion" aria-labelledby="finished-title" hidden>
+      <p class="variant">本轮完成</p>
+      <h2 id="finished-title" tabindex="-1"></h2>
+      <p id="finished-summary"></p>
+      <button id="restart" class="primary green" type="button">再练一轮 <span aria-hidden="true">↻</span></button>
+    </section>
+    <footer class="footer"><span>牌效依据下一摸能胡的余张上限。</span><a href="https://www.80166.com/guide/rule/ncmj.html" target="_blank" rel="noreferrer">黄金岛规则来源 ↗</a></footer>
+  </main>
+  <dialog id="rules-dialog" aria-labelledby="rules-title">
+    <header class="dialog-head"><h2 id="rules-title">规则文档</h2><button class="close-button" id="close-rules" type="button" aria-label="关闭规则文档">×</button></header>
+    <div class="dialog-content">
+      <div id="rule-preview" class="markdown"></div>
+      <label id="rule-edit" hidden>规则草稿（Markdown）<textarea id="rule-editor" rows="17" spellcheck="false"></textarea></label>
+      <p id="rule-status" class="small-print" aria-live="polite"></p>
+    </div>
+    <div class="dialog-actions">
+      <button id="edit-rules" class="primary green" type="button">编辑文档</button>
+      <button id="cancel-rules" class="quiet-button" type="button" hidden>取消编辑</button>
+      <button id="download-rules" class="quiet-button" type="button">导出 Markdown</button>
+    </div>
+  </dialog>
+  <script type="application/json" id="rules-data">"# 南昌麻将规则\n\n版本 0.1 · 黄金岛玩法 · 出牌练习\n\n这份文档可直接编辑。补充规则时，可以写上触发条件，再附一手能说明该规则的牌例。练习页也提供规则草稿的编辑和导出。\n\n规则依据：[黄金岛南昌麻将游戏规则](https://www.80166.com/guide/rule/ncmj.html)\n\n## 1. 牌和开局\n\n- 四人打牌。一副 136 张，无花牌。万、筒、条各有 1 到 9，每种四张。东、南、西、北、中、发、白也各四张。\n- 庄家先掷骰，按逆时针从座位中选出第二位掷骰者。两次点数相加，从第二位掷骰者面前的牌墙右端起数，由庄家开始抓牌。\n- 庄家先出牌，之后轮流摸打。牌墙末尾保留 17 墩海底。可摸的牌用完且无人胡牌，称为臭庄。\n\n## 2. 上精与下翻\n\n- 发牌结束后由庄家掷骰，从牌墙末端数到相应的墩，翻开上面一张。翻开的牌定正精，按顺序的下一种牌为副精。翻牌已经离开牌墙，手里可用的上精合计七张。\n- 万、筒、条按 1 到 9 循环。比如翻九万，正精为九万，副精为一万。风牌按东、南、西、北循环，翻北则副精为东。三元牌顺序在练习中暂按中、发、白循环。\n- 手牌里的精牌可以当本张，也能代替其他牌。精牌可以打出，被吃、碰、杠或胡后，归取得该牌的人。\n- 翻牌所在墩的下面一张用于下翻。下翻用于结算。具体分值待补。\n\n## 3. 吃、碰、杠\n\n- 序数牌同花色的三个连续数字可组成顺子。四种风牌中任意三种能组成顺子，中、发、白也可组成一副顺子。\n- 可以吃、碰、杠。黄金岛的杠牌需要亮出，庄家起手不能杠。碰过的牌再摸到第四张可以补杠。\n- 庄家首打的牌若被其余三家跟打，会触发抄庄。抄庄分值待补。\n\n## 4. 胡牌\n\n- **基本胡**　四副牌加一对将。顺子、刻子和已经成副的杠均可作为一副。\n- **七对**　由七个对子组成。黄金岛列有小七对和大七对，练习暂按四张同牌可组成两对处理。\n- **十三烂**　十四张手牌中，同花色序数牌两两至少相差 3，字牌各不重复。\n- **七星十三烂**　符合十三烂，并且东、南、西、北、中、发、白都以本张出现。官网要求这七张字牌不能靠精牌代替。\n- **德国**　成胡时没有精牌，或精牌都按本张使用。**德中德**还要求其他玩家手里也没有精。\n- **精吊**　留单张精作将，自摸成胡。庄家起手成胡是天胡。庄家首张出牌被胡是地胡。闲家首摸形成精吊是精吊地胡。\n- 自己摸到成胡是自摸，胡别人打出的牌是点炮。可抢补杠胡，杠后补牌即胡称为杠开。\n- **弃先胡后**　同一圈内放过一张可胡的牌，后续胡分相同的牌也要放过。胡分变高可再胡。自己再次吃、碰、摸或杠时进入下一圈。若牌序因下家的碰杠跨过自己，也可能进入下一圈，见官网牌例。\n\n## 5. 出牌训练口径\n\n- 题目给出 14 张未吃碰的手牌和翻开的正精牌。选一张打出后，比较哪种舍牌能让手牌下一摸成胡。\n- 练习把基本胡、七对、十三烂一起比较。普通十三烂暂按精牌可代替其他牌处理，依据是官网对精牌的通用说明。七星十三烂仍要求七张字牌以本张出现。\n- 余张从每种四张起算，扣除原手牌和翻出的正精，包含这次打出的那张在内。结果是按已知牌算出的上限。\n- 推荐优先比较余张总数，同样多的打法并列。这个指标衡量下一摸的牌效。实战判断还需考虑对手牌河、放铳风险和牌型收益。\n\n## 6. 计分\n\n待补用户提供的计分图。补充时可写明触发条件、谁付谁收、基础分或倍数、能否叠加，并附一个算分例子。\n\n涉及项目包括上下精、杠、抄庄、霸王精与冲关，以及点炮、自摸、抢杠、庄家、特殊胡型之间的分值与叠加顺序。\n"</script>
+  <script>const Mahjong = (() => {
+  const honors = ["东", "南", "西", "北", "中", "发", "白"];
+  const suits = ["万", "筒", "条"];
+  const labels = Array.from({ length: 34 }, (_, tile) =>
+    tile < 27 ? `${tile % 9 + 1}${suits[Math.floor(tile / 9)]}` : honors[tile - 27]
+  );
+  const tileIds = labels.map((_, tile) => tile);
+  const sequences = [
+    ...suits.flatMap((_, suit) =>
+      Array.from({ length: 7 }, (_, rank) => [0, 1, 2].map(offset => suit * 9 + rank + offset))
+    ),
+    [27, 28, 29], [27, 28, 30], [27, 29, 30], [28, 29, 30], [31, 32, 33],
+  ];
+  const sequencesByTile = tileIds.map(tile => sequences
+    .filter(sequence => sequence.includes(tile))
+    .map(sequence => sequence.filter(member => member !== tile)));
+  const distantMasks = [];
+  for (let mask = 0; mask < 512; mask++) {
+    if ((mask & (mask << 1)) || (mask & (mask << 2))) continue;
+    const size = mask.toString(2).replaceAll("0", "").length;
+    distantMasks.push({ mask, size });
+  }
+
+  function nextJing(tile) {
+    if (tile < 27) return tile % 9 === 8 ? tile - 8 : tile + 1;
+    if (tile === 30) return 27;
+    if (tile === 33) return 31;
+    return tile + 1;
+  }
+
+  function countTiles(hand) {
+    const counts = Array(34).fill(0);
+    for (const tile of hand) counts[tile]++;
+    return counts;
+  }
+
+  function basic(counts, wild, memo) {
+    function melds(remainingWild) {
+      const first = counts.findIndex(count => count > 0);
+      if (first === -1) return remainingWild % 3 === 0;
+      const key = `${remainingWild}|${counts.join("")}`;
+      if (memo.has(key)) return memo.get(key);
+
+      counts[first]--;
+      let found = false;
+      for (const [left, right] of [[first, first], ...sequencesByTile[first]]) {
+        const maxLeft = counts[left] > 0 ? 1 : 0;
+        for (let takeLeft = maxLeft; takeLeft >= 0 && !found; takeLeft--) {
+          counts[left] -= takeLeft;
+          const maxRight = counts[right] > 0 ? 1 : 0;
+          for (let takeRight = maxRight; takeRight >= 0 && !found; takeRight--) {
+            const needed = 2 - takeLeft - takeRight;
+            if (needed > remainingWild) continue;
+            counts[right] -= takeRight;
+            found = melds(remainingWild - needed);
+            counts[right] += takeRight;
+          }
+          counts[left] += takeLeft;
+        }
+        if (found) break;
+      }
+      counts[first]++;
+      memo.set(key, found);
+      return found;
+    }
+
+    for (const tile of tileIds) {
+      for (let taken = Math.min(2, counts[tile]); taken > 0; taken--) {
+        const needed = 2 - taken;
+        if (needed > wild) continue;
+        counts[tile] -= taken;
+        const found = melds(wild - needed);
+        counts[tile] += taken;
+        if (found) return true;
+      }
+    }
+    return wild >= 2 && melds(wild - 2);
+  }
+
+  function thirteen(counts, wild) {
+    if (counts.some(count => count > 1)) return false;
+    let available = counts.slice(27).filter(count => count === 0).length;
+    for (const start of [0, 9, 18]) {
+      let fixed = 0;
+      let used = 0;
+      for (let rank = 0; rank < 9; rank++) {
+        if (!counts[start + rank]) continue;
+        fixed |= 1 << rank;
+        used++;
+      }
+      if ((fixed & (fixed << 1)) || (fixed & (fixed << 2))) return false;
+      const capacity = Math.max(...distantMasks
+        .filter(candidate => (candidate.mask & fixed) === fixed)
+        .map(candidate => candidate.size));
+      available += capacity - used;
+    }
+    return wild <= available;
+  }
+
+  function winningTypes(hand, jing, memo = new Map()) {
+    const natural = countTiles(hand);
+    const counts = [...natural];
+    const second = nextJing(jing);
+    const wild = counts[jing] + counts[second];
+    counts[jing] = 0;
+    counts[second] = 0;
+    const types = [];
+    if (basic(counts, wild, memo)) types.push("基本胡");
+    if (counts.filter(count => count % 2 === 1).length <= wild) types.push("七对");
+    if (thirteen(counts, wild)) {
+      // Reserve one natural copy of each honor even when that copy is jing.
+      const realHonors = natural.slice(27).every(count => count > 0);
+      const naturalJingHonors = [jing, second].filter(tile => tile >= 27).length;
+      const stars = [...counts];
+      if (realHonors) stars.fill(1, 27);
+      const sevenStars = realHonors && thirteen(stars, wild - naturalJingHonors);
+      types.push(sevenStars ? "七星十三烂" : "十三烂");
+    }
+    return types;
+  }
+
+  function analyze(hand, jing) {
+    const counts = countTiles(hand);
+    counts[jing]++;
+    const memo = new Map();
+    const analyses = [];
+    for (const discard of [...new Set(hand)].sort((a, b) => a - b)) {
+      const rest = [...hand];
+      rest.splice(rest.indexOf(discard), 1);
+      const waits = [];
+      for (const tile of tileIds) {
+        const copies = 4 - counts[tile];
+        if (copies <= 0) continue;
+        const types = winningTypes([...rest, tile], jing, memo);
+        if (types.length) waits.push({ tile, copies, types });
+      }
+      const total = waits.reduce((sum, wait) => sum + wait.copies, 0);
+      analyses.push({ discard, waits, total });
+    }
+    return analyses.sort((a, b) => b.total - a.total || a.discard - b.discard);
+  }
+
+  return { labels, suits, honors, sequences, nextJing, countTiles, winningTypes, analyze };
+})();
+
+
+const questions = [
+  { topic: "两面听", jing: 16, hand: [0, 1, 2, 3, 4, 5, 9, 10, 11, 21, 22, 24, 24, 27] },
+  { topic: "嵌张听牌", jing: 1, hand: [10, 12, 19, 19, 19, 21, 21, 21, 21, 26, 26, 29, 29, 29] },
+  { topic: "风牌成顺", jing: 8, hand: [2, 3, 4, 16, 19, 19, 23, 24, 25, 27, 28, 29, 29, 30] },
+  { topic: "精牌留用", jing: 24, hand: [13, 14, 15, 16, 16, 16, 16, 22, 23, 24, 24, 27, 33, 33] },
+  { topic: "七对取舍", jing: 16, hand: [6, 6, 18, 18, 21, 23, 23, 28, 28, 28, 31, 31, 33, 33] },
+  { topic: "十三烂", jing: 19, hand: [1, 3, 4, 7, 9, 12, 15, 22, 25, 27, 28, 29, 30, 32] },
+  { topic: "三元牌成顺", jing: 14, hand: [3, 4, 13, 13, 13, 22, 23, 23, 24, 24, 25, 31, 32, 33] },
+  { topic: "副精留用", jing: 28, hand: [6, 7, 8, 13, 14, 14, 14, 19, 19, 20, 21, 22, 29, 30] },
+  { topic: "七对取舍", jing: 8, hand: [1, 1, 4, 7, 7, 9, 9, 9, 18, 18, 26, 26, 28, 28] },
+  { topic: "七星十三烂", jing: 8, hand: [3, 4, 7, 10, 13, 19, 25, 27, 28, 29, 30, 31, 32, 33] },
+  { topic: "多种听法", jing: 16, hand: [4, 5, 6, 13, 13, 13, 18, 19, 19, 19, 23, 29, 29, 29] },
+  { topic: "十三烂进张", jing: 21, hand: [3, 4, 7, 9, 12, 20, 23, 26, 27, 28, 29, 31, 32, 33] },
+  { topic: "精牌留用", jing: 12, hand: [5, 6, 7, 12, 21, 22, 23, 24, 25, 25, 32, 32, 32, 33] },
+  { topic: "风牌成顺", jing: 2, hand: [5, 6, 7, 10, 10, 11, 14, 14, 24, 25, 26, 27, 29, 30] },
+  { topic: "七星十三烂", jing: 1, hand: [0, 3, 6, 9, 13, 15, 20, 26, 27, 28, 29, 30, 31, 33] },
+  { topic: "听口比较", jing: 4, hand: [1, 1, 1, 3, 4, 5, 8, 8, 11, 18, 19, 20, 20, 21] },
+];
+
+
+const $ = selector => document.querySelector(selector);
+const progressKey = "nanchang-mahjong-practice-1";
+const ruleKey = "nanchang-mahjong-rules-1";
+const baseRules = JSON.parse($("#rules-data").textContent);
+const { labels, nextJing } = Mahjong;
+
+function storageGet(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function storageSet(key, value) {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function readProgress() {
+  try {
+    const saved = JSON.parse(storageGet(progressKey));
+    if (!saved || !Array.isArray(saved.answers) || !Number.isInteger(saved.position)) return;
+    if (saved.answers.length > questions.length || saved.position < 0 || saved.position > saved.answers.length) return;
+    if (!saved.answers.every((tile, index) => questions[index].hand.includes(tile))) return;
+    return saved;
+  } catch {
+    return undefined;
+  }
+}
+
+let practice = readProgress() ?? { position: 0, answers: [] };
+let selection = -1;
+const analytics = new Map();
+function analysesAt(position) {
+  if (!analytics.has(position)) {
+    const { hand, jing } = questions[position];
+    analytics.set(position, Mahjong.analyze(hand, jing));
+  }
+  return analytics.get(position);
+}
+
+function element(tag, className, content) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (content !== undefined) node.textContent = content;
+  return node;
+}
+
+const rankCharacters = "一二三四五六七八九";
+const pipPositions = [
+  [], [[2,2]], [[1,1],[3,3]], [[1,1],[2,2],[3,3]],
+  [[1,1],[1,3],[3,1],[3,3]], [[1,1],[1,3],[2,2],[3,1],[3,3]],
+  [[1,1],[1,3],[2,1],[2,3],[3,1],[3,3]],
+  [[1,1],[1,2],[1,3],[2,1],[2,3],[3,1],[3,3]],
+  [[1,1],[1,2],[1,3],[2,1],[2,3],[3,1],[3,2],[3,3]],
+  [[1,1],[1,2],[1,3],[2,1],[2,2],[2,3],[3,1],[3,2],[3,3]],
+];
+
+function tileFace(tile, options = {}) {
+  const node = element(options.button ? "button" : "span", `tile${options.button ? "" : " small"}`);
+  if (options.button) {
+    node.type = "button";
+    node.setAttribute("aria-pressed", "false");
+    node.setAttribute("aria-label", labels[tile] + (options.jing ? `（${options.jing}精）` : ""));
+  } else {
+    node.setAttribute("role", "img");
+    node.setAttribute("aria-label", labels[tile]);
+  }
+  const rank = tile % 9 + 1;
+  const face = element("span", tile >= 9 && tile < 27 ? "face pip-face" : "face");
+  face.setAttribute("aria-hidden", "true");
+  if (tile < 9) {
+    face.append(element("span", "rank", rankCharacters[rank - 1]), element("span", "suit", "萬"));
+  } else if (tile < 27) {
+    for (const [row, column] of pipPositions[rank]) {
+      const pip = element("span", "pip");
+      if (tile >= 18) pip.classList.add("bamboo");
+      if (rank === 1) {
+        pip.classList.add("solo", "red");
+      } else {
+        pip.style.gridRow = row;
+        pip.style.gridColumn = column;
+        if (row === 2 && column === 2) pip.classList.add("red");
+        else if (row === 1 && tile < 18) pip.classList.add("green");
+      }
+      face.append(pip);
+    }
+  } else {
+    const color = { 31: " honor-red", 32: " honor-green", 33: " honor-white" }[tile] ?? "";
+    face.append(element("span", "honor" + color, labels[tile]));
+  }
+  node.append(face);
+  if (options.jing) {
+    const tag = element("span", options.jing === "正" ? "jing-tag" : "jing-tag secondary", options.jing);
+    tag.setAttribute("aria-hidden", "true");
+    node.append(tag);
+  }
+  return node;
+}
+
+function showProgress() {
+  $("#progress-text").textContent = `${practice.answers.length} / ${questions.length}`;
+  $("#progress").value = practice.answers.length;
+  $("#progress").max = questions.length;
+}
+
+function renderQuestion() {
+  showProgress();
+  const finished = practice.position === questions.length;
+  $("#practice").hidden = finished;
+  $("#finished").hidden = !finished;
+  if (finished) {
+    const matches = practice.answers.filter((tile, index) => {
+      const all = analysesAt(index);
+      return all.find(option => option.discard === tile).total === all[0].total;
+    }).length;
+    $("#finished-title").textContent = `练完 ${questions.length} 道出牌题`;
+    $("#finished-summary").textContent = `${matches} 题选到了余张最多的打法。`;
+    return;
+  }
+  const { hand, jing } = questions[practice.position];
+  $("#question-number").textContent = `第 ${practice.position + 1} 题`;
+  const rack = $("#jing-rack");
+  rack.replaceChildren(...[[jing, "正精"], [nextJing(jing), "副精"]].map(([tile, role]) => {
+    const group = element("div", "jing-item");
+    group.append(element("span", null, role), tileFace(tile));
+    return group;
+  }));
+  selection = -1;
+  const answered = practice.answers.length > practice.position;
+  if (answered) selection = hand.indexOf(practice.answers[practice.position]);
+  $("#hand").replaceChildren(...hand.map((tile, index) => {
+    const button = tileFace(tile, { button: true, jing: tile === jing ? "正" : tile === nextJing(jing) ? "副" : "" });
+    button.disabled = answered;
+    button.setAttribute("aria-pressed", String(index === selection));
+    button.addEventListener("click", () => {
+      selection = selection === index ? -1 : index;
+      for (const [tileIndex, child] of [...$("#hand").children].entries()) {
+        child.setAttribute("aria-pressed", String(tileIndex === selection));
+      }
+      $("#submit").disabled = selection === -1;
+      $("#selection-text").textContent = selection === -1
+        ? "点一张牌选中，再确认出牌。"
+        : `准备打出 ${labels[hand[selection]]}`;
+    });
+    return button;
+  }));
+  $("#submit").disabled = true;
+  $("#submit").hidden = answered;
+  $("#selection-text").textContent = answered ? `已打出 ${labels[hand[selection]]}` : "点一张牌选中，再确认出牌。";
+  $("#result").hidden = !answered;
+  if (answered) renderResult();
+}
+
+function waitChip(wait) {
+  const chip = element("span", "wait-chip");
+  const typeText = wait.types.join("、");
+  chip.title = typeText;
+  chip.setAttribute("aria-label", `${labels[wait.tile]}，最多 ${wait.copies} 张，可成${typeText}`);
+  chip.append(element("span", null, labels[wait.tile]), element("b", null, `×${wait.copies}`));
+  return chip;
+}
+
+function comparison(title, option) {
+  const section = element("section", "comparison");
+  const heading = element("h3", "comparison-title", title);
+  heading.append(element("span", null, option.total ? `听 ${option.waits.length} 种 · 最多 ${option.total} 张` : "下一摸不能胡"));
+  section.append(heading);
+  if (option.waits.length) {
+    const waits = element("div", "waits");
+    waits.append(...option.waits.map(waitChip));
+    section.append(waits);
+    const types = [...new Set(option.waits.flatMap(wait => wait.types))];
+    section.append(element("p", "small-print", `可成${types.join("、")}`));
+  }
+  return section;
+}
+
+function renderResult() {
+  const all = analysesAt(practice.position);
+  const chosen = all.find(option => option.discard === practice.answers[practice.position]);
+  const best = all[0];
+  const tied = all.filter(option => option.total === best.total);
+  const correct = chosen.total === best.total;
+  $("#result-topic").textContent = questions[practice.position].topic;
+  $("#result-title").textContent = correct ? `打 ${labels[chosen.discard]}，余张最多` : `推荐打 ${labels[best.discard]}`;
+  $("#result-summary").textContent = correct
+    ? (tied.length > 1 ? `并列打法有 ${tied.map(option => labels[option.discard]).join("、")}。` : `下一摸有 ${best.waits.length} 种牌能胡。`)
+    : (chosen.total
+      ? `打 ${labels[best.discard]} 比打 ${labels[chosen.discard]} 最多多 ${best.total - chosen.total} 张可胡牌。`
+      : `打 ${labels[chosen.discard]} 后还没听牌。打 ${labels[best.discard]} 后下一摸就有机会胡。`);
+  const columns = [comparison(`你打的 · ${labels[chosen.discard]}`, chosen)];
+  if (!correct) columns.push(comparison(`推荐 · ${labels[best.discard]}`, best));
+  $("#comparisons").replaceChildren(...columns);
+  const details = $("#all-discards");
+  details.parentElement.open = false;
+  details.replaceChildren(...all.map(option => {
+    const row = element("div", "discard-row");
+    const names = option.waits.map(wait => `${labels[wait.tile]}×${wait.copies}`).join("、");
+    row.append(element("strong", null, labels[option.discard]), element("span", null, `${option.total} 张`),
+      element("span", null, names || "未听牌"));
+    return row;
+  }));
+  $("#next").firstChild.textContent = practice.position + 1 === questions.length ? "查看结果 " : "下一题 ";
+}
+
+$("#submit").addEventListener("click", () => {
+  if (selection < 0 || practice.answers.length !== practice.position) return;
+  practice.answers.push(questions[practice.position].hand[selection]);
+  storageSet(progressKey, JSON.stringify(practice));
+  renderQuestion();
+  $("#result-title").focus({ preventScroll: true });
+  $("#result").scrollIntoView({ block: "nearest" });
+});
+$("#next").addEventListener("click", () => {
+  practice.position++;
+  storageSet(progressKey, JSON.stringify(practice));
+  renderQuestion();
+  if (practice.position === questions.length) {
+    $("#finished-title").focus();
+  } else {
+    $("#hand").firstElementChild.focus({ preventScroll: true });
+    $("#practice").scrollIntoView({ block: "nearest" });
+  }
+});
+$("#restart").addEventListener("click", () => {
+  practice = { position: 0, answers: [] };
+  storageSet(progressKey, JSON.stringify(practice));
+  renderQuestion();
+  $("#hand").firstElementChild.focus();
+});
+
+let draft = storageGet(ruleKey) ?? baseRules;
+let editing = false;
+const dialog = $("#rules-dialog");
+function inlineMarkdown(node, line) {
+  const tokens = line.split(/(\*\*[^*]+\*\*|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g);
+  for (const token of tokens) {
+    const link = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(token);
+    if (link) {
+      const anchor = element("a", null, link[1]);
+      anchor.href = link[2];
+      anchor.target = "_blank";
+      anchor.rel = "noreferrer";
+      node.append(anchor);
+    } else if (token.startsWith("**") && token.endsWith("**")) {
+      node.append(element("strong", null, token.slice(2, -2)));
+    } else {
+      node.append(token);
+    }
+  }
+}
+function renderRules() {
+  const preview = $("#rule-preview");
+  preview.replaceChildren();
+  let list;
+  for (const raw of draft.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith("- ")) {
+      if (!list) {
+        list = element("ul");
+        preview.append(list);
+      }
+      const item = element("li");
+      inlineMarkdown(item, line.slice(2));
+      list.append(item);
+      continue;
+    }
+    list = undefined;
+    if (!line) continue;
+    const heading = /^#{1,6}\s+/.exec(line);
+    const tag = heading ? (heading[0].trim().length === 1 ? "h2" : "h3") : "p";
+    const block = element(tag);
+    inlineMarkdown(block, heading ? line.slice(heading[0].length) : line);
+    preview.append(block);
+  }
+}
+function setRuleMode(mode) {
+  editing = mode;
+  $("#rule-preview").hidden = editing;
+  $("#rule-edit").hidden = !editing;
+  $("#cancel-rules").hidden = !editing;
+  $("#edit-rules").textContent = editing ? "保存草稿" : "编辑文档";
+  if (editing) {
+    $("#rule-editor").value = draft;
+    $("#rule-editor").focus();
+  } else {
+    renderRules();
+  }
+}
+$("#open-rules").addEventListener("click", () => {
+  $("#rule-status").textContent = "草稿保存在当前浏览器，可导出给我更新判题。";
+  setRuleMode(false);
+  dialog.showModal();
+  dialog.scrollTop = 0;
+});
+$("#close-rules").addEventListener("click", () => dialog.close());
+$("#edit-rules").addEventListener("click", () => {
+  if (!editing) {
+    setRuleMode(true);
+    return;
+  }
+  draft = $("#rule-editor").value;
+  const saved = storageSet(ruleKey, draft);
+  setRuleMode(false);
+  $("#rule-status").textContent = saved ? "已保存规则草稿。" : "草稿已保留在本页。请导出文档以便下次使用。";
+});
+$("#cancel-rules").addEventListener("click", () => setRuleMode(false));
+$("#download-rules").addEventListener("click", () => {
+  const blob = new Blob([editing ? $("#rule-editor").value : draft], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = element("a");
+  link.href = url;
+  link.download = "南昌麻将规则.md";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+renderQuestion();
+</script>
+</body>
+</html>
