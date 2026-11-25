@@ -16,59 +16,248 @@
     </div>
   </header>
   <main>
-    <section class="intro" aria-labelledby="page-title">
-      <div>
-        <p class="variant">黄金岛玩法</p>
-        <h1 id="page-title">出牌练习</h1>
-        <p class="intro-description">从这手牌里选一张打出，看看能听哪些牌。</p>
+    <nav class="view-switch" aria-label="练习工具">
+      <button type="button" class="quiet-button" id="show-practice" aria-controls="practice-view" aria-pressed="true">出牌练习</button>
+      <button type="button" class="quiet-button" id="show-analysis" aria-controls="analysis-view" aria-pressed="false">手牌分析</button>
+      <button type="button" class="quiet-button" id="show-mistakes" aria-controls="mistakes-view" aria-pressed="false">错题本</button>
+      <button type="button" class="quiet-button" id="show-match" aria-controls="match-view" aria-pressed="false">人机陪练</button>
+    </nav>
+    <p class="storage-notice" id="mistakes-storage" role="status" hidden></p>
+    <section id="mistakes-view" aria-labelledby="mistakes-title" hidden>
+      <div class="intro">
+        <div>
+          <h1 id="mistakes-title" tabindex="-1">错题本</h1>
+          <p class="intro-description" id="mistakes-count" aria-live="polite"></p>
+        </div>
       </div>
-      <div class="progress-box" aria-label="练习进度">
-        <div class="progress-top"><span>本轮进度</span><strong id="progress-text"></strong></div>
-        <progress id="progress" value="0"></progress>
+      <ul class="mistakes-list" id="mistakes-list"></ul>
+      <div class="result mistakes-empty" id="mistakes-empty" hidden>
+        <h2>还没有待重练的题</h2>
+        <p>常规或专项练习答错后，会自动收录到这里。</p>
+        <button class="quiet-button" id="mistakes-practice" type="button">回到出牌练习</button>
       </div>
     </section>
-    <section id="practice" aria-label="出牌题目">
-      <div class="table">
-        <div class="table-head">
-          <div>
-            <p class="question-number" id="question-number"></p>
-            <h2>这手打哪张？</h2>
+    <div id="practice-view">
+      <section class="intro" id="practice-intro" aria-labelledby="page-title">
+        <div>
+          <p class="variant">黄金岛玩法</p>
+          <h1 id="page-title">出牌练习</h1>
+          <p class="intro-description" id="practice-description">从这手牌里选一张打出，看看能听哪些牌。</p>
+        </div>
+        <div class="progress-box" aria-label="练习进度">
+          <div class="progress-top"><span>本轮进度</span><strong id="progress-text"></strong></div>
+          <progress id="progress" value="0"></progress>
+        </div>
+      </section>
+      <details class="topic-picker" id="topic-picker">
+        <summary><span>选择练习</span><span id="topic-current">常规练习</span></summary>
+        <div class="topic-options" id="topic-options" role="group" aria-label="练习题集"></div>
+      </details>
+      <div class="intro retry-intro" id="retry-intro" hidden>
+        <h1 id="retry-title" tabindex="-1">错题重练</h1>
+        <button class="quiet-button" id="retry-back" type="button">返回错题本</button>
+      </div>
+      <section id="practice" aria-label="出牌题目">
+        <div class="table">
+          <div class="table-head">
+            <div>
+              <p class="question-number" id="question-number"></p>
+              <h2 id="practice-prompt">这手打哪张？</h2>
+            </div>
+            <div class="jing-rack" id="jing-rack" aria-label="本题精牌"></div>
           </div>
-          <div class="jing-rack" id="jing-rack" aria-label="本题精牌"></div>
+          <div class="hand-area">
+            <div class="hand-heading"><span>你的手牌</span><span>14 张 · 门清</span></div>
+            <div class="hand" id="hand" role="group" aria-label="选择一张手牌打出"></div>
+          </div>
+          <div class="table-foot">
+            <p id="selection-text" aria-live="polite">点一张牌选中，再确认出牌。</p>
+            <div class="practice-actions">
+              <button id="analyze-question" class="quiet-button" type="button" aria-controls="analysis-view">带入手牌分析</button>
+              <button id="submit" class="primary" type="button" disabled>确认出牌 <span aria-hidden="true">→</span></button>
+            </div>
+          </div>
+        </div>
+        <div id="result" class="result" hidden>
+          <div class="result-header">
+            <div>
+              <p class="variant" id="result-topic"></p>
+              <h2 id="result-title" tabindex="-1"></h2>
+              <p id="result-summary"></p>
+              <p id="mistakes-result-note" class="mistakes-result-note" role="status" hidden></p>
+            </div>
+            <button id="next" class="primary green" type="button">下一题 <span aria-hidden="true">→</span></button>
+          </div>
+          <div class="comparisons" id="comparisons"></div>
+          <p class="topic-tip" id="result-tip" hidden></p>
+          <p class="small-print">余张按已知牌计算，是最多可能剩下的张数。</p>
+          <details class="all-discards">
+            <summary>查看所有出牌选项</summary>
+            <div id="all-discards"></div>
+          </details>
+          <section id="score-example" class="score-example" aria-labelledby="score-title" hidden>
+            <h3 id="score-title">结算示例</h3>
+            <p id="score-scenario"></p>
+            <dl id="score-totals" class="score-totals" aria-label="四家净分"></dl>
+            <details id="score-details">
+              <summary>查看逐笔收付</summary>
+              <div id="score-transfers"></div>
+            </details>
+          </section>
+        </div>
+      </section>
+      <section id="finished" class="result completion" aria-labelledby="finished-title" hidden>
+        <p class="variant">本轮完成</p>
+        <h2 id="finished-title" tabindex="-1"></h2>
+        <p id="finished-summary"></p>
+        <button id="restart" class="primary green" type="button">再练一轮 <span aria-hidden="true">↻</span></button>
+      </section>
+    </div>
+    <section id="analysis-view" aria-labelledby="analysis-title" hidden>
+      <div class="intro">
+        <div>
+          <p class="variant">黄金岛玩法</p>
+          <h1 id="analysis-title" tabindex="-1">手牌分析</h1>
+          <p class="intro-description">录入未吃碰的手牌。13 张查听口，14 张判胡并比较舍牌。</p>
+        </div>
+      </div>
+      <form class="table analysis-form" id="analysis-form">
+        <p class="question-number" id="analysis-source" hidden></p>
+        <div class="analysis-jing">
+          <label for="analysis-jing">翻开的正精</label>
+          <select id="analysis-jing">
+            <option value="">选择一张牌</option>
+          </select>
+          <p id="analysis-next-jing" aria-live="polite">副精：—</p>
         </div>
         <div class="hand-area">
-          <div class="hand-heading"><span>你的手牌</span><span>14 张 · 门清</span></div>
-          <div class="hand" id="hand" role="group" aria-label="选择一张手牌打出"></div>
+          <div class="hand-heading"><span>你的手牌 · 点牌移除</span><span id="analysis-count" aria-live="polite">0 张</span></div>
+          <p class="analysis-empty" id="analysis-empty">从下面的牌组选牌。</p>
+          <div class="hand analysis-hand" id="analysis-hand" role="group" aria-label="已录入的手牌"></div>
         </div>
-        <div class="table-foot">
-          <p id="selection-text" aria-live="polite">点一张牌选中，再确认出牌。</p>
-          <button id="submit" class="primary" type="button" disabled>确认出牌 <span aria-hidden="true">→</span></button>
+        <div class="analysis-picker">
+          <div class="analysis-suits" id="analysis-suits" role="group" aria-label="选择花色"></div>
+          <div class="analysis-tiles" id="analysis-tiles" role="group" aria-label="可添加的手牌"></div>
         </div>
-      </div>
-      <div id="result" class="result" hidden>
+        <p class="analysis-error" id="analysis-error" role="alert" hidden></p>
+        <div class="analysis-actions">
+          <button type="button" class="quiet-button" id="analysis-clear">清空</button>
+          <button type="submit" class="primary">分析手牌</button>
+        </div>
+      </form>
+      <section class="result" id="analysis-result" aria-labelledby="analysis-result-title" hidden>
         <div class="result-header">
           <div>
-            <p class="variant" id="result-topic"></p>
-            <h2 id="result-title" tabindex="-1"></h2>
-            <p id="result-summary"></p>
+            <h2 id="analysis-result-title" tabindex="-1"></h2>
+            <p id="analysis-result-summary"></p>
           </div>
-          <button id="next" class="primary green" type="button">下一题 <span aria-hidden="true">→</span></button>
         </div>
-        <div class="comparisons" id="comparisons"></div>
-        <p class="small-print">余张按已知牌计算，是最多可能剩下的张数。</p>
-        <details class="all-discards">
-          <summary>查看所有出牌选项</summary>
-          <div id="all-discards"></div>
-        </details>
+        <div id="analysis-result-detail"></div>
+        <p class="small-print">余张是按已知牌估算的上限。翻开的正精和分析中刚打出的牌都算已知牌。</p>
+      </section>
+    </section>
+    <section id="match-view" aria-labelledby="match-title" hidden>
+      <div class="intro match-intro">
+        <div>
+          <p class="variant">黄金岛玩法 · 单人牌局</p>
+          <h1 id="match-title" tabindex="-1">人机陪练</h1>
+          <p class="intro-description">与三位电脑对手打完一整局，体验开局下精、吃碰杠胡与终局结算。</p>
+        </div>
+        <div class="match-controls">
+          <label class="match-dealer-select">
+            <span>开局定庄</span>
+            <select id="match-dealer-mode">
+              <option value="human">你坐庄</option>
+              <option value="random">随机定庄</option>
+            </select>
+          </label>
+          <label class="match-hint-toggle">
+            <input type="checkbox" id="match-live-hint-toggle" checked>
+            <span>局中关键提醒</span>
+          </label>
+          <button type="button" id="match-start" class="primary green">重新开局</button>
+        </div>
       </div>
+      <div class="table match-table" id="match-table">
+        <div class="match-topbar">
+          <div class="match-jing-group" id="match-jing-bar" aria-label="本局上下精"></div>
+          <div class="match-meta">
+            <span class="match-pill" id="match-wall-count">余牌 —</span>
+            <span class="match-pill accent" id="match-turn-badge">准备开局</span>
+          </div>
+        </div>
+        <p class="match-notice" id="match-notice" aria-live="polite"></p>
+        <details class="match-opening-box" id="match-opening-box">
+          <summary><span id="match-opening-summary">开局下精</span></summary>
+          <div id="match-opening-detail"></div>
+        </details>
+        <div class="match-board" id="match-board">
+          <div class="match-seat match-seat-top" id="match-seat-2"></div>
+          <div class="match-middle-row">
+            <div class="match-seat match-seat-left" id="match-seat-3"></div>
+            <div class="match-center" id="match-center"></div>
+            <div class="match-seat match-seat-right" id="match-seat-1"></div>
+          </div>
+          <div class="match-seat match-seat-self" id="match-seat-0"></div>
+        </div>
+        <div class="hand-area match-hand-area">
+          <div class="hand-heading">
+            <span id="match-hand-heading">你的手牌</span>
+            <span id="match-hand-meta"></span>
+          </div>
+          <div class="hand match-hand" id="match-hand" role="group" aria-label="你的手牌"></div>
+        </div>
+        <div class="match-live-hint" id="match-live-hint" role="status" aria-live="polite" hidden></div>
+        <div class="match-action-bar" id="match-action-bar">
+          <p id="match-action-hint" aria-live="polite"></p>
+          <div class="match-action-buttons" id="match-action-buttons"></div>
+        </div>
+      </div>
+      <section class="result match-settlement" id="match-settlement" aria-labelledby="match-settlement-title" hidden>
+        <div class="result-header">
+          <div>
+            <p class="variant" id="match-settlement-tag"></p>
+            <h2 id="match-settlement-title" tabindex="-1"></h2>
+            <p id="match-settlement-summary"></p>
+          </div>
+          <button type="button" id="match-restart" class="primary green">再来一局 <span aria-hidden="true">↻</span></button>
+        </div>
+        <div class="match-end-tabs" id="match-end-tabs" role="tablist" aria-label="终局视图切换">
+          <button type="button" class="match-end-tab" id="match-tab-settlement" role="tab" aria-selected="true">单局结算</button>
+          <button type="button" class="match-end-tab" id="match-tab-review" role="tab" aria-selected="false">关键复盘</button>
+        </div>
+        <div id="match-settlement-panel">
+          <p class="match-pending-alert" id="match-pending-alert" role="status" hidden></p>
+          <dl class="score-totals" id="match-score-totals" aria-label="四家总净分"></dl>
+          <div class="match-jing-breakdown" id="match-jing-breakdown"></div>
+          <details id="match-score-details" open>
+            <summary>查看分阶段逐笔收付</summary>
+            <div id="match-score-transfers"></div>
+          </details>
+          <section class="match-reveal" aria-label="终局四家手牌">
+            <h3>终局摊牌</h3>
+            <div class="match-reveal-list" id="match-reveal-hands"></div>
+          </section>
+        </div>
+        <section class="match-review" id="match-review" aria-label="关键回合复盘" hidden>
+          <div class="match-review-head">
+            <div>
+              <h3>关键回合复盘</h3>
+              <p class="small-print" id="match-review-summary"></p>
+            </div>
+            <div class="match-review-nav" id="match-review-nav" hidden>
+              <button id="match-review-prev" class="quiet-button" type="button">上一回合</button>
+              <span class="match-review-counter" id="match-review-counter"></span>
+              <button id="match-review-next" class="quiet-button" type="button">下一回合</button>
+            </div>
+          </div>
+          <p class="match-review-empty" id="match-review-empty" hidden>本局未出现符合条件的关键决策回合。</p>
+          <div class="match-review-tabs" id="match-review-tabs" role="tablist" aria-label="关键回合列表"></div>
+          <article class="match-review-detail" id="match-review-detail" hidden></article>
+        </section>
+      </section>
     </section>
-    <section id="finished" class="result completion" aria-labelledby="finished-title" hidden>
-      <p class="variant">本轮完成</p>
-      <h2 id="finished-title" tabindex="-1"></h2>
-      <p id="finished-summary"></p>
-      <button id="restart" class="primary green" type="button">再练一轮 <span aria-hidden="true">↻</span></button>
-    </section>
-    <footer class="footer"><span>牌效依据下一摸能胡的余张上限。</span><a href="https://www.80166.com/guide/rule/ncmj.html" target="_blank" rel="noreferrer">黄金岛规则来源 ↗</a></footer>
+    <footer class="footer"><span>牌效按各题目标和已知牌的余张上限比较。</span><a href="https://www.80166.com/guide/rule/ncmj.html" target="_blank" rel="noreferrer">黄金岛规则来源 ↗</a></footer>
   </main>
   <dialog id="rules-dialog" aria-labelledby="rules-title">
     <header class="dialog-head"><h2 id="rules-title">规则文档</h2><button class="close-button" id="close-rules" type="button" aria-label="关闭规则文档">×</button></header>
@@ -79,11 +268,14 @@
     </div>
     <div class="dialog-actions">
       <button id="edit-rules" class="primary green" type="button">编辑文档</button>
+      <button id="toggle-rules-version" class="quiet-button" type="button" hidden>查看本地草稿</button>
       <button id="cancel-rules" class="quiet-button" type="button" hidden>取消编辑</button>
       <button id="download-rules" class="quiet-button" type="button">导出 Markdown</button>
     </div>
   </dialog>
   <script type="application/json" id="rules-data">/* RULES */</script>
+  <script type="application/json" id="scoring-data">/* SCORING */</script>
+  <script type="application/json" id="practice-solutions">/* PRACTICE SOLUTIONS */</script>
   <script>/* SCRIPTS */</script>
 </body>
 </html>
