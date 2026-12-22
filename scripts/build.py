@@ -94,7 +94,7 @@ scripts = "\n\n".join(
     for name in ("questions.js", "odds-ui.js",
                  "routes.js", "academy-ui.js", "match-export.js", "match-training.js",
                  "match-training-ui.js", "diagnosis-ui.js", "defense-ui.js",
-                 "progress.js", "exam-bank.js", "study-plan.js", "progress-ui.js", "training-backup.js", "training-tools-ui.js", "online.js", "app.js")
+                 "progress.js", "exam-bank.js", "study-plan.js", "progress-ui.js", "training-backup.js", "training-tools-ui.js", "online-scenes.js", "online.js", "app.js")
 )
 rules = (root / "docs" / "南昌麻将规则.md").read_text(encoding="utf-8")
 

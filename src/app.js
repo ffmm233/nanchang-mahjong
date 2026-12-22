@@ -2881,4 +2881,4 @@ if ($("#training-pack")) {
   showMistakes();
 }
 
-if (/^#room=\d{6}$/.test(location.hash)) showView("online");
+if (location.hash==="#online" || /^#room=\d{6}$/.test(location.hash)) showView("online");

@@ -31,7 +31,7 @@ function player(name, now) {
   return {name:name.trim(), seen:now, ready:false, auto:false, key:token(), connection:token()};
 }
 
-// Never serialize engine snapshots, entity IDs, other players' concealed kongs or the wall.
+// During play only the owner sees their concealed tiles, including concealed kongs.
 function visible(state, seat) {
   const v = Match.viewForSeat(state,seat);
   v.melds = v.melds.map((list,i) => list.map(m =>
@@ -42,6 +42,7 @@ const kinds = tiles => tiles.map(t => t.tile);
 const move = a => ({type:a.type,tile:a.tile,useTiles:a.useTiles,method:a.method});
 function board(v) {
   return {
+    turnSource:v.phase==="turn" ? v.turnSource : null,
     hand:kinds(v.hand), counts:v.handCounts, rivers:v.discards.map(kinds),
     melds:v.melds.map(list=>list.map(m=>({kind:m.kind,tiles:kinds(m.tiles)}))),
     left:v.liveWallCount, active:v.activeSeat, pending:v.pending && {from:v.pending.fromSeat,tile:v.pending.tile},
@@ -50,8 +51,8 @@ function board(v) {
 }
 
 function personal(record, seat) {
-  const {events,...summary} = record;
-  return {...summary,events:events.flatMap(e=>{
+  const {events,initial,...summary} = record;
+  return {...summary,initialHand:initial[seat],events:events.flatMap(e=>{
     if (e.seat===seat) return [e];
     if (e.type==="pass" || (e.type==="hu" && e.seat!==record.win?.winner)) return [];
     const {hand,options,position,...pub}=e;
@@ -65,6 +66,15 @@ function schedule(r, now) {
   r.window = r.series.handIndex+"-"+state.windowId;
   r.deadline = now + (state.phase==="turn" ? 30000 : 10000);
   r.botAt = now+650;
+  if (state.turnSource==="opening" && state.phase==="turn") {
+    // Reserve the intro before the first turn, including when a bot deals.
+    const {dealer,dice,secondRoller,startStack}=state.opening;
+    r.deal={dealer,dice,secondRoller,startStack,duration:5700};
+    r.skipped=new Set();
+    r.introEnd=now+r.deal.duration+(r.series.prevUpperJing?7300:4800);
+    r.deadline=r.introEnd+30000;
+    r.botAt=r.introEnd+650;
+  } else r.introEnd=null;
 }
 
 function play(r, v, action, now) {
@@ -89,8 +99,16 @@ function play(r, v, action, now) {
   }
   const resultScore=MatchPlay.finishSeriesHand(s,scoringTable);
   if (!resultScore.ok) throw Error("结算失败");
+  r.endedAt=now;
   const a=resultScore.record;
-  r.records.push({index:a.handIndex, dealer:a.dealer, win:a.winSummary, reason:a.nextDealerReason,
+  // Only the final layout is shared. Keep the winning tile in winSummary
+  // and remove exactly its physical copy from the winner's remaining tiles.
+  const reveal=seats.map(i=>({
+    concealed:kinds(h.state.hands[i].filter(t=>i!==a.winSummary?.winner || t.id!==h.state.endResult.winningTile?.id)).sort((x,y)=>x-y),
+    melds:h.state.melds[i].map(m=>({kind:m.kind,tiles:kinds(m.tiles)}))
+  }));
+  const jing={deal:r.deal,upper:a.upperJing,lower:a.lowerJing,previous:a.prevUpperJing};
+  r.records.push({jing,initial:h.state.opening.hands.map(kinds),reveal,index:a.handIndex, dealer:a.dealer, win:a.winSummary, reason:a.nextDealerReason,
     net:a.handTotals, totals:a.cumulativeTotalsAfter, events:r.events,
     transfers:[...h.openingSettlement.transfers,...h.copyDealerTransfers,...h.closingSettlement.transfers]});
   r.events=[];
@@ -139,6 +157,10 @@ function snapshot(r,seat,now,from) {
       online:online(p,now), takeover:!online(p,now)?p.seen+grace:null})),
     progress:s && MatchPlay.getSeriesProgress(s),totals:s?.totals,
     window:r.window,deadline:playing?r.deadline:null,
+    endedAt:playing?null:r.endedAt??null,
+    intro:playing && r.introEnd && now<r.introEnd ? {
+      until:r.introEnd,deal:r.deal,previous:s.prevUpperJing,transfers:h.openingSettlement.transfers
+    } : null,
     board:playing?board(visible(h.state,seat)):null,
     records:r.records.slice(Number.isSafeInteger(from)&&from>0?from:0).map(a=>personal(a,seat)),
     count:r.records.length
@@ -194,7 +216,16 @@ function rooms({newDeal=deal, number=()=>randomInt(1000000)}={}) {
     if (returning && !p.auto && r.series?.status==="playing" && Match.legalActions(r.series.currentHand.state,seat).length)
       r.deadline=Math.max(r.deadline,now+5000);
     if (op==="resume") return {...snapshot(r,seat,now),connection:p.connection};
-    if (op==="take") {
+    if (op==="skipIntro") {
+      if (r.series?.status==="playing" && q.window===r.window && now<r.introEnd) {
+        r.skipped.add(seat);
+        if (ps.every((p,i)=>p.bot || p.auto || r.skipped.has(i))) {
+          r.introEnd=now;
+          r.deadline=now+30000;
+          r.botAt=now+650;
+        }
+      }
+    } else if (op==="take") {
       check(p.auto,"当前由本人操作");
       p.auto=false;
       if (r.series?.status==="playing" && Match.legalActions(r.series.currentHand.state,seat).length)

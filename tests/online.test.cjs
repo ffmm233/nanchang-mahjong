@@ -83,12 +83,22 @@ for(const n of [1,2,3,4]) test(n+" 真人整把、四席可见性、回放和重
     for(const [i,v] of views.entries()) {
       assert.equal(v.seat,i);
       assert.doesNotMatch(JSON.stringify(v),/"(?:seed|hands|liveWall|tileId|key|connection|snapshot|decisions)"/);
-      if (v.board) assert.equal(v.board.hand.length,v.board.counts[i]);
+      if (v.board) {
+        assert.equal(v.board.hand.length,v.board.counts[i]);
+        assert.equal(v.records.length,0);
+        assert.equal(v.board.reveal,undefined);
+      }
     }
     if(views[0].status==="series_ended") {
       for(const v of views) {
         const [a]=v.records;
         assert.deepEqual(a.totals,views[0].totals);
+        assert.deepEqual(a.reveal,views[0].records[0].reveal);
+        assert.equal(a.reveal.length,4);
+        for (const {concealed,melds} of a.reveal) {
+          assert.equal(concealed.length+3*melds.length,13);
+          for (const m of melds) assert.equal(m.tiles.length,m.kind.endsWith("kong")?4:3);
+        }
         assert.equal(a.net.reduce((a,b)=>a+b),0);
         for(const e of a.events) if(e.seat!==v.seat) {
           assert.equal(e.position,undefined);
@@ -168,6 +178,8 @@ test("同窗双胡，远座先到，近座仍可按原窗口提交并优先胡",
   assert.throws(()=>t.call(2,"act",{window,index:0}),/无效/);
   const end=t.call(1,"act",{window,index:0});
   assert.equal(end.records[0].win.winner,1);
+  assert.equal(end.records[0].win.winningTile,4);
+  assert.deepEqual(Array.from(end.records[0].reveal[1].concealed),[0,1,2,3,5,15,16,17,24,25,26,30,30]);
   const discard=t.call(0).records[0].events[0];
   assert.equal(discard.position.phase,"turn");
   assert.equal(discard.position.rivers[0].length,0);
@@ -223,11 +235,23 @@ test("联机吃牌与抢杠胡、补杠后摸牌",()=>{
     }
     decide(t,1,"bu_kong");
     t.users[2].connection=t.call(2,"resume").connection;
-    if(rob) assert.equal(decide(t,2,"hu").records[0].win.method,"rob_kong");
+    if(rob) {
+      const a=decide(t,2,"hu").records[0];
+      assert.equal(a.win.method,"rob_kong");
+      assert.equal(a.win.winningTile,0);
+      assert.equal(a.reveal[1].melds[0].kind,"pong");
+      assert.equal(a.reveal[1].melds[0].tiles.length,3);
+      assert.equal(a.reveal[2].concealed.length,13);
+    }
     else {
       decide(t,2,"pass");
       assert.equal(t.call(1).board.hand.at(-1),24);
-      assert.equal(decide(t,1,"hu").records[0].win.winner,1);
+      const a=decide(t,1,"hu").records[0];
+      assert.equal(a.win.winner,1);
+      assert.equal(a.win.winningTile,24);
+      assert.equal(a.reveal[1].concealed.filter(t=>t===24).length,1);
+      assert.equal(a.reveal[1].melds[0].kind,"bu_kong");
+      assert.equal(a.reveal[1].melds[0].tiles.length,4);
     }
   }
 });
@@ -247,6 +271,9 @@ test("暗杠对他家隐藏，打至流局保庄，回放只含本家选择",()=
     if (views[0].status!=="playing") {
       assert.ok(kong);
       assert.equal(views[0].records[0].reason,"draw_keep");
+      const meld=views[1].records[0].reveal[0].melds[0];
+      assert.equal(meld.kind,"an_kong");
+      assert.deepEqual(Array.from(meld.tiles),[0,0,0,0]);
       assert.equal(views[1].records[0].events.find(a=>a.type==="an_kong").tile,undefined);
       assert.equal(t.call(0,"next",{hand:1}).progress.streak,1);
       return;
@@ -260,4 +287,63 @@ test("暗杠对他家隐藏，打至流局保庄，回放只含本家选择",()=
     else decide(t,v.seat,"discard",v.board.actions.find(a=>a.type==="discard" && (v.seat || a.tile!==0)).tile);
   }
   assert.fail("应当流局");
+});
+
+test("翻精演示与对局账单一致，次把先结上把精，首轮计时另留 30 秒",()=>{
+  const scenes=require("node:vm").runInNewContext(
+    require("node:fs").readFileSync(__dirname+"/../src/online-scenes.js","utf8")+"\njingScenes");
+  const t=table(4,"one_circle");
+  let start=t.call(0,"start");
+  for(let index=1;index<=2;index++) {
+    const {intro,board}=start;
+    assert.equal(start.deadline-intro.until,30000);
+    assert.equal(Boolean(intro.previous),index===2);
+    const opening=scenes({deal:intro.deal,upper:board.upper,lower:board.lower,previous:intro.previous},intro.transfers,"opening");
+    assert.equal(opening.map(x=>x.title).join(","),index===1?"砌牌,翻精,下精给分":"砌牌,翻精,回头一笑,下精给分");
+    assert.equal(intro.deal.dealer,start.progress.dealer);
+    assert.equal(intro.deal.startStack,(intro.deal.secondRoller*17+intro.deal.dice.first.sum+intro.deal.dice.second.sum)%68);
+    assert.equal(opening.reduce((sum,x)=>sum+x.duration,0),intro.until-t.now);
+    assert.deepEqual(t.call(2).intro,intro);
+    t.now=intro.until;
+    assert.equal(t.call(0).intro,null);
+    for(let step=0;step<400;step++) {
+      const v=t.users.map((_,i)=>t.call(i)).find(v=>v.board?.actions.length);
+      if (!v) break;
+      t.call(v.seat,"act",{window:v.window,index:0});
+    }
+    const settled=t.call(0);
+    assert.equal(settled.endedAt,t.now);
+    t.now+=800;
+    assert.equal(t.call(1).endedAt,settled.endedAt);
+    const a=settled.records.at(-1);
+    assert.equal(a.index,index);
+    assert.deepEqual(a.initialHand,board.hand);
+    assert.equal(a.initial,undefined);
+    assert.deepEqual(a.jing.deal,intro.deal);
+    const replay=scenes(a.jing,a.transfers);
+    assert.equal(replay.at(-1).title,"上精给分");
+    assert.equal(replay.flatMap(x=>x.payments).length,a.transfers.length);
+    for(const i of [0,1,2,3]) {
+      assert.equal(replay.reduce((n,x)=>n+x.delta[i],0),a.net[i]);
+      assert.equal(replay.reduce((n,x)=>n+x.received[i],0),a.transfers.filter(t=>t.to===i).reduce((n,t)=>n+t.points,0));
+      assert.equal(replay.reduce((n,x)=>n+x.paid[i],0),a.transfers.filter(t=>t.from===i).reduce((n,t)=>n+t.points,0));
+    }
+    if(index===1) {
+      start=t.call(0,"next",{hand:index});
+      assert.deepEqual(start.intro.previous,a.jing.upper);
+    }
+  }
+});
+
+test("四家分别跳过开局，最后一人跳过后开始 30 秒，不重复延长",()=>{
+  const t=table(4,"one_circle");
+  const start=t.call(0,"start");
+  const fields={window:start.window};
+  t.now=500;
+  for (const i of [0,1,2]) assert.equal(t.call(i,"skipIntro",fields).intro.until,start.intro.until);
+  const next=t.call(3,"skipIntro",fields);
+  assert.equal(next.intro,null);
+  assert.equal(next.deadline,t.now+30000);
+  t.now+=500;
+  assert.equal(t.call(0,"skipIntro",fields).deadline,next.deadline);
 });
