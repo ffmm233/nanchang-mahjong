@@ -1,0 +1,11 @@
+**
+!dist/
+!dist/index.html
+!src/
+!src/engine.js
+!src/match.js
+!src/match-play.js
+!src/scoring.js
+!server/
+!server/index.cjs
+!server/rooms.cjs

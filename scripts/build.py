@@ -2,6 +2,7 @@ from pathlib import Path
 import hashlib
 import json
 import re
+import os
 
 
 def read_table(markdown, section, headers):
@@ -79,16 +80,36 @@ root = Path(__file__).resolve().parents[1]
 sources = root / "src"
 template = (sources / "page.html").read_text(encoding="utf-8")
 style = (sources / "style.css").read_text(encoding="utf-8")
+simulation = "\n\n".join(
+    (sources / name).read_text(encoding="utf-8")
+    for name in ("engine.js", "scoring.js", "match.js", "match-play.js", "odds.js")
+)
+review = "\n\n".join(
+    (sources / name).read_text(encoding="utf-8")
+    for name in ("match-review.js", "academy.js", "diagnosis.js", "coach.js", "decision.js",
+                 "defense-features.js", "defense.js", "online-training.js")
+)
 scripts = "\n\n".join(
     (sources / name).read_text(encoding="utf-8")
-    for name in ("engine.js", "scoring.js", "match.js", "match-play.js", "match-review.js", "questions.js", "app.js")
+    for name in ("questions.js", "odds-ui.js",
+                 "routes.js", "academy-ui.js", "match-export.js", "match-training.js",
+                 "match-training-ui.js", "diagnosis-ui.js", "defense-ui.js",
+                 "progress.js", "exam-bank.js", "study-plan.js", "progress-ui.js", "training-backup.js", "training-tools-ui.js", "online.js", "app.js")
 )
 rules = (root / "docs" / "南昌麻将规则.md").read_text(encoding="utf-8")
 
+online_url = os.environ.get("MAHJONG_ONLINE_URL", "").strip().rstrip("/")
+if online_url and not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?", online_url):
+    raise ValueError("联机网址须为 HTTPS 根地址")
+
 rendered = (
     template.replace("/* STYLES */", style)
+    .replace("/* SIMULATION */", simulation)
+    .replace("/* REVIEW */", review)
     .replace("/* SCRIPTS */", scripts)
+    .replace('/* ONLINE URL */ ""', inline_json(online_url))
     .replace("/* PRACTICE SOLUTIONS */", inline_json(practice_solutions(root)))
+    .replace("/* DEFENSE MODEL */", inline_json(json.loads((sources / "defense-model.json").read_text(encoding="utf-8"))))
     .replace("/* SCORING */", inline_json(scoring_data(rules)))
     .replace("/* RULES */", inline_json(rules))
 )

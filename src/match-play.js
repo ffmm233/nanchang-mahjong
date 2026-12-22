@@ -1,6 +1,33 @@
 const MatchPlay = (() => {
   const SEATS = [0, 1, 2, 3];
   const SCORE_PENDING_NOTE = "分值待核";
+  const SERIES_VERSION = 1;
+  const SERIES_MODES = {
+    four_circles: { id: "four_circles", label: "4 圈大局（16 局）", totalSlots: 16 },
+    one_circle: { id: "one_circle", label: "1 圈（4 局）", totalSlots: 4 },
+    single: { id: "single", label: "单局练习", totalSlots: 1 },
+  };
+
+  function zeroTotals() {
+    return [0, 0, 0, 0];
+  }
+
+  function addTotals(...lists) {
+    const sum = [0, 0, 0, 0];
+    for (const list of lists) {
+      if (!Array.isArray(list)) continue;
+      for (let seat = 0; seat < 4; seat++) {
+        sum[seat] += Number(list[seat]) || 0;
+      }
+    }
+    return sum;
+  }
+
+  function cloneJingPair(pair) {
+    return pair && Number.isInteger(pair.primary) && Number.isInteger(pair.secondary)
+      ? { primary: pair.primary, secondary: pair.secondary }
+      : null;
+  }
 
   function createRng(seed) {
     let state = (seed >>> 0) || 0x9e3779b9;
@@ -414,7 +441,45 @@ const MatchPlay = (() => {
     return 0;
   }
 
-  function chooseBestDiscard(handTiles, discardActions, melds, upperJing, knownCounts) {
+  const styles = Object.freeze({ basic:"入门", balanced:"均衡", attack:"进攻", careful:"稳健", mixed:"混合" });
+  const styleOf = style => Object.hasOwn(styles,style) ? style : "balanced";
+  function seatStyle(style,seat) {
+    return style==="mixed" ? ["balanced","attack","balanced","careful"][seat] : styleOf(style);
+  }
+
+  // Beginner keeps pairs and neighbours without enumerating waits or special hands.
+  function basicChoice(legal,handTiles,jing) {
+    const pass=legal.find(a=>a.type==="pass");
+    if (pass) return legal.find(a=>a.type==="pong" && !isJingTile(a.tile,jing)) ?? pass;
+    const counts=Mahjong.countTiles(handTiles);
+    const keep=t=>{
+      let points=isJingTile(t,jing)?100:0;
+      points+=5*(counts[t]-1);
+      for (const line of Mahjong.sequences) {
+        if (line.includes(t)) points+=line.filter(k=>k!==t && counts[k]).length;
+      }
+      return points;
+    };
+    return legal.filter(a=>a.type==="discard").sort((a,b)=>keep(a.tile)-keep(b.tile) || b.tile-a.tile)[0] ?? legal[0];
+  }
+
+  // A public-information tie breaker and shape tradeoff, never a guarantee of safety.
+  function dangerPenalty(view,counts) {
+    const pressure=view.liveWallCount<=24 || view.melds.some((g,i)=>i!==view.seat && g.length>=2);
+    if (!pressure) return null;
+    return tile=>{
+      if (isJingTile(tile,view.upperJing)) return 280;
+      let routes=0;
+      for (const line of Mahjong.sequences) {
+        if (!line.includes(tile)) continue;
+        const [a,b]=line.filter(t=>t!==tile);
+        routes+=remainingCopies(counts,a)*remainingCopies(counts,b);
+      }
+      return 4*routes+20*remainingCopies(counts,tile);
+    };
+  }
+
+  function chooseBestDiscard(handTiles, discardActions, melds, upperJing, knownCounts, penalty=null) {
     let best = null;
     for (const action of discardActions) {
       const rest = [...handTiles];
@@ -422,6 +487,7 @@ const MatchPlay = (() => {
       if (idx === -1) continue;
       rest.splice(idx, 1);
       const evaluation = evaluateStandingHand(rest, melds, upperJing, knownCounts);
+      if (penalty) evaluation.score-=penalty(action.tile);
       const tie = discardTieBreaker(action.tile, upperJing);
       if (
         !best ||
@@ -461,7 +527,7 @@ const MatchPlay = (() => {
     return tile === upperJing.primary || tile === upperJing.secondary;
   }
 
-  function chooseAction(view) {
+  function chooseAction(view, profile="balanced") {
     const legal = Array.isArray(view?.legalActions) ? view.legalActions : [];
     if (!legal.length) return null;
 
@@ -474,11 +540,15 @@ const MatchPlay = (() => {
     const handTiles = view.hand.map(item => item.tile);
     const myMelds = view.melds[view.seat] || [];
     const upperJing = view.upperJing;
+    const style=seatStyle(profile,view.seat);
+    if (style==="basic") return cloneAction(basicChoice(legal,handTiles,upperJing));
     const knownCounts = visibleTileCounts(view);
+    const penalty=style==="careful"?dangerPenalty(view,knownCounts):null;
+    const claimAdjustment=style==="attack"?-155:style==="careful"?140:0;
 
     if (view.phase === "turn") {
       const discardActions = legal.filter(action => action.type === "discard");
-      const bestDiscard = chooseBestDiscard(handTiles, discardActions, myMelds, upperJing, knownCounts);
+      const bestDiscard = chooseBestDiscard(handTiles, discardActions, myMelds, upperJing, knownCounts, penalty);
 
       const kongActions = legal.filter(action => action.type === "bu_kong" || action.type === "an_kong");
       for (const kong of kongActions) {
@@ -546,7 +616,7 @@ const MatchPlay = (() => {
           : (
             (!passEval.isTenpai && claimEval.isTenpai) ||
             (passEval.isTenpai && claimEval.isTenpai && claimEval.waitCopies > passEval.waitCopies + 1) ||
-            (!passEval.isTenpai && claimEval.score > passEval.score + 160)
+            (!passEval.isTenpai && claimEval.score > passEval.score + 160 + claimAdjustment)
           );
         if (qualifies) {
           const gain = claimEval.score - passEval.score;
@@ -569,7 +639,7 @@ const MatchPlay = (() => {
           : (
             (!passEval.isTenpai && claimEval.isTenpai) ||
             (passEval.isTenpai && claimEval.isTenpai && claimEval.waitCopies > passEval.waitCopies + 2) ||
-            (!passEval.isTenpai && claimEval.score > passEval.score + 210)
+            (!passEval.isTenpai && claimEval.score > passEval.score + 210 + claimAdjustment)
           );
         if (qualifies) {
           const gain = claimEval.score - passEval.score;
@@ -586,6 +656,15 @@ const MatchPlay = (() => {
 
   function countOpeningJingScores(state) {
     const { primary, secondary } = state.opening.lowerJing;
+    return state.opening.hands.map(hand => {
+      const counts = Mahjong.countTiles(hand.map(item => item.tile));
+      return 2 * counts[primary] + counts[secondary];
+    });
+  }
+
+  function countLookbackJingScores(state, prevUpperJing) {
+    if (!prevUpperJing) return null;
+    const { primary, secondary } = prevUpperJing;
     return state.opening.hands.map(hand => {
       const counts = Mahjong.countTiles(hand.map(item => item.tile));
       return 2 * counts[primary] + counts[secondary];
@@ -616,21 +695,51 @@ const MatchPlay = (() => {
     };
   }
 
-  function settleOpening(state, scoringTable) {
+  function settleOpening(state, scoringTable, { prevUpperJing = null } = {}) {
     const openingJingScores = countOpeningJingScores(state);
-    const settled = RoundScoring.settle({
+    const lowerSettled = RoundScoring.settle({
       dealer: state.dealer,
       openingJing: buildOpeningJingInput(state),
     }, scoringTable);
-    if (!settled.ok) {
-      return { ok: false, issues: settled.issues, openingJingScores };
+    if (!lowerSettled.ok) {
+      return { ok: false, issues: lowerSettled.issues, openingJingScores };
     }
+    const lower = {
+      lowerJing: cloneJingPair(state.opening.lowerJing),
+      jingScores: openingJingScores,
+      totals: lowerSettled.totals,
+      transfers: lowerSettled.transfers,
+    };
+
+    let lookback = null;
+    if (prevUpperJing) {
+      const lookbackJingScores = countLookbackJingScores(state, prevUpperJing);
+      const lookbackSettled = RoundScoring.settle({
+        dealer: state.dealer,
+        lookbackJing: lookbackJingScores,
+      }, scoringTable);
+      if (!lookbackSettled.ok) {
+        return { ok: false, issues: lookbackSettled.issues, openingJingScores, lookbackJingScores };
+      }
+      lookback = {
+        upperJing: cloneJingPair(prevUpperJing),
+        jingScores: lookbackJingScores,
+        totals: lookbackSettled.totals,
+        transfers: lookbackSettled.transfers,
+      };
+    }
+
+    const totals = lookback ? addTotals(lookback.totals, lower.totals) : [...lower.totals];
+    const transfers = lookback ? [...lookback.transfers, ...lower.transfers] : [...lower.transfers];
     return {
       ok: true,
       dealer: state.dealer,
+      lookback,
+      lower,
       openingJingScores,
-      totals: settled.totals,
-      transfers: settled.transfers,
+      lookbackJingScores: lookback ? lookback.jingScores : null,
+      totals,
+      transfers,
     };
   }
 
@@ -785,6 +894,49 @@ const MatchPlay = (() => {
     };
   }
 
+  function settleClosing(state, scoringTable) {
+    if (!state || state.phase !== "ended" || !state.endResult) {
+      return { ok: false, issues: ["牌局尚未结束，无法结算"] };
+    }
+    const closingJingScores = countClosingJing(state);
+    const round = {
+      dealer: state.dealer,
+      closingJing: closingJingScores,
+    };
+
+    let winSummary = null;
+    if (state.endResult.type === "hu") {
+      const resolved = resolveWinForSettlement(state, scoringTable);
+      if (resolved.win) round.win = resolved.win;
+      winSummary = {
+        winner: state.endResult.winner,
+        method: state.endResult.method,
+        source: state.endResult.source,
+        winningTile: state.endResult.winningTile ? state.endResult.winningTile.tile : null,
+        pattern: resolved.pattern,
+        scorePending: resolved.scorePending,
+        pendingReason: resolved.pendingReason,
+        scoreNote: resolved.scorePending ? SCORE_PENDING_NOTE : null,
+        facts: { ...state.endResult.facts },
+      };
+    }
+
+    const settled = RoundScoring.settle(round, scoringTable);
+    if (!settled.ok) {
+      return { ok: false, issues: settled.issues };
+    }
+
+    return {
+      ok: true,
+      endType: state.endResult.type,
+      dealer: state.dealer,
+      totals: settled.totals,
+      transfers: settled.transfers,
+      closingJingScores,
+      win: winSummary,
+    };
+  }
+
   function settleMatch(state, scoringTable) {
     if (!state || state.phase !== "ended" || !state.endResult) {
       return { ok: false, issues: ["牌局尚未结束，无法结算"] };
@@ -835,7 +987,7 @@ const MatchPlay = (() => {
     };
   }
 
-  function runAutoMatch(state, { maxSteps = 800, onStep, auditEachStep = false } = {}) {
+  function runAutoMatch(state, { maxSteps = 800, profile = "balanced", onStep, auditEachStep = false } = {}) {
     let steps = 0;
     while (state.phase !== "ended" && steps < maxSteps) {
       const seat = nextResponderSeat(state);
@@ -843,7 +995,7 @@ const MatchPlay = (() => {
         return { ok: false, reason: "牌局未结束但无可执行座位", steps, state };
       }
       const view = Match.viewForSeat(state, seat);
-      const action = chooseAction(view);
+      const action = chooseAction(view, profile);
       if (!action) {
         return { ok: false, reason: `座位 ${seat} 未能生成合法动作`, steps, state };
       }
@@ -866,14 +1018,393 @@ const MatchPlay = (() => {
     return { ok: true, steps, state };
   }
 
+  function recomputeSeriesTotals(series) {
+    const hand = series.currentHand;
+    if (!hand) {
+      series.totals = [...series.baseTotals];
+      return series.totals;
+    }
+    const openingTotals = hand.openingSettlement?.ok ? hand.openingSettlement.totals : zeroTotals();
+    const copyTotals = hand.copyDealerApplied ? hand.copyDealerTotals : zeroTotals();
+    const closingTotals = hand.closingSettlement?.ok ? hand.closingSettlement.totals : zeroTotals();
+    series.totals = addTotals(series.baseTotals, openingTotals, copyTotals, closingTotals);
+    return series.totals;
+  }
+
+  function getSeriesProgress(series) {
+    const totalSlots = series.totalSlots || 16;
+    const slotIndex = series.slotIndex || 0;
+    return {
+      mode: series.mode,
+      modeLabel: SERIES_MODES[series.mode]?.label ?? "4 圈大局（16 局）",
+      circleNumber: Math.floor(slotIndex / 4) + 1,
+      totalCircles: Math.max(1, Math.ceil(totalSlots / 4)),
+      roundNumber: slotIndex + 1,
+      totalSlots,
+      handIndex: series.handIndex,
+      streak: series.streak,
+      dealer: series.dealer,
+    };
+  }
+
+  function resolveNextHandPlan(series, state) {
+    if (series.mode === "single") {
+      return {
+        status: "series_ended",
+        reason: "series_complete",
+        slotIndex: series.slotIndex,
+        dealer: series.dealer,
+        streak: series.streak,
+      };
+    }
+    const endType = state.endResult.type;
+    if (endType !== "hu") {
+      return {
+        status: "hand_ended",
+        reason: "draw_keep",
+        slotIndex: series.slotIndex,
+        dealer: series.dealer,
+        streak: series.streak + 1,
+      };
+    }
+    if (state.endResult.winner === series.dealer) {
+      return {
+        status: "hand_ended",
+        reason: "dealer_win_keep",
+        slotIndex: series.slotIndex,
+        dealer: series.dealer,
+        streak: series.streak + 1,
+      };
+    }
+    if (series.slotIndex + 1 >= series.totalSlots) {
+      return {
+        status: "series_ended",
+        reason: "series_complete",
+        slotIndex: series.slotIndex,
+        dealer: series.dealer,
+        streak: series.streak,
+      };
+    }
+    return {
+      status: "hand_ended",
+      reason: "non_dealer_win_rotate",
+      slotIndex: series.slotIndex + 1,
+      dealer: (series.dealer + 1) % 4,
+      streak: 0,
+    };
+  }
+
+  function createSeries({
+    mode = "four_circles",
+    opponents = "balanced",
+    seed,
+    dealer,
+    wall,
+    dice,
+    scoringTable = null,
+  } = {}) {
+    const modeConfig = SERIES_MODES[mode] ?? SERIES_MODES.four_circles;
+    const created = createMatch({
+      dealerMode: "random",
+      dealer,
+      seed,
+      wall,
+      dice,
+      scoringTable,
+    });
+    const openingSettlement = scoringTable
+      ? settleOpening(created.state, scoringTable, { prevUpperJing: null })
+      : null;
+    const series = {
+      version: SERIES_VERSION,
+      mode: modeConfig.id,
+      opponents: styleOf(opponents),
+      totalSlots: modeConfig.totalSlots,
+      slotIndex: 0,
+      handIndex: 1,
+      dealer: created.dealer,
+      streak: 0,
+      prevUpperJing: null,
+      baseTotals: zeroTotals(),
+      totals: zeroTotals(),
+      hasPendingScore: false,
+      status: "playing",
+      nextHandPlan: null,
+      currentHand: {
+        seed: created.seed,
+        state: created.state,
+        openingSettlement,
+        copyDealerApplied: false,
+        copyDealerTotals: zeroTotals(),
+        copyDealerTransfers: [],
+        closingSettlement: null,
+      },
+      history: [],
+    };
+    recomputeSeriesTotals(series);
+    return series;
+  }
+
+  function syncSeriesCopyDealer(series, scoringTable = null) {
+    const hand = series?.currentHand;
+    if (!hand || hand.copyDealerApplied || !hand.state?.copyDealer) {
+      return { triggered: false };
+    }
+    const table = scoringTable ?? hand.state.scoringTable;
+    const settled = RoundScoring.settle({
+      dealer: hand.state.dealer,
+      copyDealer: true,
+    }, table);
+    if (!settled.ok) {
+      return { triggered: false, issues: settled.issues };
+    }
+    hand.copyDealerApplied = true;
+    hand.copyDealerTotals = settled.totals;
+    hand.copyDealerTransfers = settled.transfers;
+    recomputeSeriesTotals(series);
+    return {
+      triggered: true,
+      totals: hand.copyDealerTotals,
+      transfers: hand.copyDealerTransfers,
+    };
+  }
+
+  function finishSeriesHand(series, scoringTable = null, { review = null } = {}) {
+    const hand = series?.currentHand;
+    const state = hand?.state;
+    if (!state || state.phase !== "ended" || !state.endResult) {
+      return { ok: false, issues: ["当前牌局尚未结束，无法结算本把"] };
+    }
+    if (series.status !== "playing" && hand.closingSettlement) {
+      const existingRecord = series.history[series.history.length - 1] ?? null;
+      if (existingRecord && review && !existingRecord.review) {
+        existingRecord.review = review;
+      }
+      return {
+        ok: true,
+        alreadyFinished: true,
+        record: existingRecord,
+        closingSettlement: hand.closingSettlement,
+        plan: series.nextHandPlan
+          ? { status: series.status, ...series.nextHandPlan }
+          : { status: series.status, reason: existingRecord?.nextDealerReason ?? "series_complete" },
+      };
+    }
+
+    const table = scoringTable ?? state.scoringTable;
+    syncSeriesCopyDealer(series, table);
+
+    const closingSettlement = settleClosing(state, table);
+    if (!closingSettlement.ok) {
+      return { ok: false, issues: closingSettlement.issues };
+    }
+    hand.closingSettlement = closingSettlement;
+    recomputeSeriesTotals(series);
+
+    const plan = resolveNextHandPlan(series, state);
+    const lookbackTotals = hand.openingSettlement?.lookback?.totals ?? zeroTotals();
+    const openingLowerTotals = hand.openingSettlement?.lower?.totals ?? zeroTotals();
+    const copyDealerTotals = hand.copyDealerApplied ? [...hand.copyDealerTotals] : zeroTotals();
+    const closingWinAndJingTotals = [...closingSettlement.totals];
+    const handTotals = addTotals(lookbackTotals, openingLowerTotals, copyDealerTotals, closingWinAndJingTotals);
+
+    const record = {
+      handIndex: series.handIndex,
+      circleNumber: Math.floor(series.slotIndex / 4) + 1,
+      roundNumber: series.slotIndex + 1,
+      streak: series.streak,
+      dealer: series.dealer,
+      seed: hand.seed,
+      endType: state.endResult.type,
+      nextDealerReason: plan.reason,
+      prevUpperJing: cloneJingPair(series.prevUpperJing),
+      upperJing: cloneJingPair(state.opening.upperJing),
+      lowerJing: cloneJingPair(state.opening.lowerJing),
+      lookbackJingScores: hand.openingSettlement?.lookback?.jingScores
+        ? [...hand.openingSettlement.lookback.jingScores]
+        : null,
+      openingJingScores: hand.openingSettlement?.lower?.jingScores
+        ? [...hand.openingSettlement.lower.jingScores]
+        : zeroTotals(),
+      closingJingScores: [...closingSettlement.closingJingScores],
+      lookbackTotals: [...lookbackTotals],
+      openingLowerTotals: [...openingLowerTotals],
+      copyDealer: hand.copyDealerApplied,
+      copyDealerTotals,
+      closingWinAndJingTotals,
+      handTotals,
+      cumulativeTotalsAfter: [...series.totals],
+      winSummary: closingSettlement.win ? {
+        winner: closingSettlement.win.winner,
+        method: closingSettlement.win.method,
+        source: closingSettlement.win.source,
+        winningTile: closingSettlement.win.winningTile,
+        pattern: closingSettlement.win.pattern,
+        scorePending: Boolean(closingSettlement.win.scorePending),
+        pendingReason: closingSettlement.win.pendingReason ?? null,
+      } : null,
+      review: review ?? null,
+    };
+
+    series.history.push(record);
+    if (record.winSummary?.scorePending) {
+      series.hasPendingScore = true;
+    }
+    series.prevUpperJing = cloneJingPair(state.opening.upperJing);
+    series.status = plan.status;
+    series.nextHandPlan = plan.status === "hand_ended"
+      ? {
+        slotIndex: plan.slotIndex,
+        dealer: plan.dealer,
+        streak: plan.streak,
+        reason: plan.reason,
+      }
+      : null;
+
+    return {
+      ok: true,
+      alreadyFinished: false,
+      record,
+      closingSettlement,
+      plan,
+    };
+  }
+
+  function startNextSeriesHand(series, {
+    seed,
+    wall,
+    dice,
+    scoringTable = null,
+  } = {}) {
+    if (!series || series.status !== "hand_ended" || !series.nextHandPlan) {
+      return { ok: false, issues: ["当前大局状态不支持开始下一把"] };
+    }
+    const plan = series.nextHandPlan;
+    const table = scoringTable ?? series.currentHand?.state?.scoringTable ?? null;
+    series.baseTotals = [...series.totals];
+    series.slotIndex = plan.slotIndex;
+    series.dealer = plan.dealer;
+    series.streak = plan.streak;
+    series.handIndex += 1;
+    series.status = "playing";
+    series.nextHandPlan = null;
+
+    const created = createMatch({
+      dealer: series.dealer,
+      seed,
+      wall,
+      dice,
+      scoringTable: table,
+    });
+    const openingSettlement = table
+      ? settleOpening(created.state, table, { prevUpperJing: series.prevUpperJing })
+      : null;
+
+    series.currentHand = {
+      seed: created.seed,
+      state: created.state,
+      openingSettlement,
+      copyDealerApplied: false,
+      copyDealerTotals: zeroTotals(),
+      copyDealerTransfers: [],
+      closingSettlement: null,
+    };
+    recomputeSeriesTotals(series);
+    return { ok: true, series, currentHand: series.currentHand };
+  }
+
+  function serializeSeries(series) {
+    if (!series) return null;
+    const hand = series.currentHand;
+    let cleanState = null;
+    if (hand?.state) {
+      cleanState = { ...hand.state, scoringTable: null };
+    }
+    return JSON.parse(JSON.stringify({
+      version: SERIES_VERSION,
+      mode: series.mode,
+      opponents: styleOf(series.opponents),
+      totalSlots: series.totalSlots,
+      slotIndex: series.slotIndex,
+      handIndex: series.handIndex,
+      dealer: series.dealer,
+      streak: series.streak,
+      prevUpperJing: series.prevUpperJing,
+      baseTotals: series.baseTotals,
+      totals: series.totals,
+      hasPendingScore: Boolean(series.hasPendingScore),
+      status: series.status,
+      nextHandPlan: series.nextHandPlan,
+      currentHand: hand ? {
+        seed: hand.seed,
+        state: cleanState,
+        openingSettlement: hand.openingSettlement,
+        copyDealerApplied: Boolean(hand.copyDealerApplied),
+        copyDealerTotals: hand.copyDealerTotals ?? zeroTotals(),
+        copyDealerTransfers: hand.copyDealerTransfers ?? [],
+        closingSettlement: hand.closingSettlement ?? null,
+      } : null,
+      history: Array.isArray(series.history) ? series.history : [],
+    }));
+  }
+
+  function deserializeSeries(snapshot, scoringTable = null) {
+    if (!snapshot || typeof snapshot !== "object" || snapshot.version !== SERIES_VERSION) {
+      return null;
+    }
+    const modeConfig = SERIES_MODES[snapshot.mode];
+    if (!modeConfig) return null;
+    if (!Number.isInteger(snapshot.slotIndex) || snapshot.slotIndex < 0 || snapshot.slotIndex >= modeConfig.totalSlots) {
+      return null;
+    }
+    if (!Number.isInteger(snapshot.dealer) || snapshot.dealer < 0 || snapshot.dealer > 3) {
+      return null;
+    }
+    if (!Array.isArray(snapshot.baseTotals) || snapshot.baseTotals.length !== 4) {
+      return null;
+    }
+    if (!snapshot.currentHand?.state || !Array.isArray(snapshot.currentHand.state.hands)) {
+      return null;
+    }
+    const restored = JSON.parse(JSON.stringify(snapshot));
+    restored.totalSlots = modeConfig.totalSlots;
+    restored.opponents = styleOf(snapshot.opponents);
+    restored.currentHand.state.scoringTable = scoringTable;
+    if (scoringTable && !restored.currentHand.openingSettlement) {
+      const prevJing = restored.handIndex > 1
+        ? (restored.history[restored.history.length - 1]?.upperJing ?? null)
+        : null;
+      restored.currentHand.openingSettlement = settleOpening(
+        restored.currentHand.state,
+        scoringTable,
+        { prevUpperJing: prevJing }
+      );
+    }
+    recomputeSeriesTotals(restored);
+    return restored;
+  }
+
   return {
+    SERIES_MODES,
+    styles,
+    seatStyle,
     createWall,
+    createRng,
     createMatch,
     nextResponderSeat,
     chooseAction,
+    countLookbackJingScores,
     countClosingJing,
     settleOpening,
+    settleClosing,
     settleMatch,
+    createSeries,
+    getSeriesProgress,
+    syncSeriesCopyDealer,
+    finishSeriesHand,
+    startNextSeriesHand,
+    serializeSeries,
+    deserializeSeries,
     runAutoMatch,
   };
 })();

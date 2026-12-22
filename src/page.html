@@ -18,11 +18,38 @@
   <main>
     <nav class="view-switch" aria-label="练习工具">
       <button type="button" class="quiet-button" id="show-practice" aria-controls="practice-view" aria-pressed="true">出牌练习</button>
+      <button type="button" class="quiet-button" id="show-academy" aria-controls="academy-view" aria-pressed="false">麻将学堂</button>
       <button type="button" class="quiet-button" id="show-analysis" aria-controls="analysis-view" aria-pressed="false">手牌分析</button>
       <button type="button" class="quiet-button" id="show-mistakes" aria-controls="mistakes-view" aria-pressed="false">错题本</button>
       <button type="button" class="quiet-button" id="show-match" aria-controls="match-view" aria-pressed="false">人机陪练</button>
+      <button type="button" class="quiet-button" id="show-online" aria-controls="online-view" aria-pressed="false">好友联机</button>
     </nav>
+    <section id="online-view" hidden aria-label="好友联机">
+      <p id="online-note" role="status"></p>
+      <div id="online-entry" class="training-panel">
+        <h1>好友联机</h1>
+        <p>朋友打开同一个联机网址，输入房号或通过邀请链接入座。</p>
+        <label>昵称 <input id="online-name" maxlength="16" placeholder="输入你的昵称" autocomplete="nickname"></label>
+        <div class="net-row">
+          <input id="online-code" inputmode="numeric" maxlength="6" placeholder="六位房间号" aria-label="房间号">
+          <button class="primary" id="online-join">加入房间</button>
+          <button class="quiet-button" id="online-resume" hidden>恢复座位</button>
+        </div>
+        <div class="net-row">
+          <select id="online-mode" aria-label="局数"><option value="single">单局</option><option value="one_circle">1 圈</option><option value="four_circles">4 圈</option></select>
+          <button class="quiet-button" id="online-create">创建房间</button>
+        </div>
+        <p>结算后自动分析本人选择，托管操作不计入训练。使用同一网址和浏览器可恢复原座位。出牌 30 秒，响应 10 秒，超时托管。全员离线后保留 30 分钟。</p>
+        <div id="online-history"></div>
+      </div>
+      <div id="online-room"></div>
+      <dialog id="online-review" aria-label="联机复盘"></dialog>
+    </section>
     <p class="storage-notice" id="mistakes-storage" role="status" hidden></p>
+    <section id="academy-view" aria-label="麻将学堂" hidden>
+      <p class="storage-notice" id="academy-storage" role="status" hidden>无法保存学堂进度。本页可继续练习，刷新后可能丢失进度。</p>
+      <div id="academy-root"></div>
+    </section>
     <section id="mistakes-view" aria-labelledby="mistakes-title" hidden>
       <div class="intro">
         <div>
@@ -30,10 +57,52 @@
           <p class="intro-description" id="mistakes-count" aria-live="polite"></p>
         </div>
       </div>
+      <section id="match-training" aria-labelledby="training-heading">
+        <div id="daily-training"></div>
+        <div id="defense-saved" class="defense-saved"></div>
+        <div class="training-panel">
+          <div class="training-head">
+            <h2 id="training-heading">实战错题</h2>
+            <button type="button" id="training-import" class="quiet-button">导入实战 JSON</button>
+            <input type="file" id="training-file" accept=".json,application/json" hidden>
+          </div>
+          <div id="training-stats"></div>
+          <p id="training-tip"></p>
+          <div class="school-actions" id="training-controls">
+            <select class="school-search" id="training-skill" aria-label="选择实战训练项目"></select>
+            <button id="training-start" type="button" class="primary">开始重练</button>
+          </div>
+        </div>
+        <button type="button" id="replay-imported" class="quiet-button" hidden>回看导入记录</button>
+        <details class="training-rules" id="training-backup">
+          <summary>备份与恢复实战训练</summary>
+          <p>带走实战错题、复习进度、放炮题、防守答题和近 30 天成长记录。对局与回放请另存实战 JSON。备份含私人牌面，请自行保管。</p>
+          <div class="school-actions">
+            <button type="button" class="quiet-button" id="backup-download">下载训练备份</button>
+            <button type="button" class="quiet-button" id="backup-import">恢复训练备份</button>
+            <input type="file" hidden id="backup-file" accept=".json,application/json">
+          </div>
+          <p role="status" id="backup-status"></p>
+          <button type="button" class="primary green" id="backup-confirm" hidden>确认合并</button>
+          <button type="button" class="quiet-button" id="backup-cancel" hidden>取消</button>
+        </details>
+        <p id="training-note" role="status" hidden></p>
+        <p id="training-warning" class="storage-notice" hidden>实战错题暂时只能保存在本页，刷新后可能丢失进度。</p>
+        <details id="training-detail" hidden>
+          <summary></summary>
+          <div class="training-list"></div>
+        </details>
+        <details class="training-rules">
+          <summary>收录与复习规则</summary>
+          <p>人机陪练和好友实战共保留最近 300 道实战牌效错题。只比较可评分的本家出牌，偏高分路线不收录。这里不判断防守取舍。导入文件只在本机复算，不改战绩。</p>
+          <p>每组最多 5 题，优先练到期题与弱项。首次答对隔 1 天复习，再答对隔 3 天复习，第三次答对标为已掌握。到期答错从第一步重练。提前练习与查看解析后的试打不计进度。</p>
+        </details>
+      </section>
+      <h2 class="practice-mistakes-heading">练习题错题</h2>
       <ul class="mistakes-list" id="mistakes-list"></ul>
       <div class="result mistakes-empty" id="mistakes-empty" hidden>
-        <h2>还没有待重练的题</h2>
-        <p>常规或专项练习答错后，会自动收录到这里。</p>
+        <h2>还没有待重练的练习题</h2>
+        <p>出牌练习或麻将学堂答错后，会自动收录到这里。</p>
         <button class="quiet-button" id="mistakes-practice" type="button">回到出牌练习</button>
       </div>
     </section>
@@ -89,6 +158,7 @@
             <button id="next" class="primary green" type="button">下一题 <span aria-hidden="true">→</span></button>
           </div>
           <div class="comparisons" id="comparisons"></div>
+          <div id="practice-coach"></div>
           <p class="topic-tip" id="result-tip" hidden></p>
           <p class="small-print">余张按已知牌计算，是最多可能剩下的张数。</p>
           <details class="all-discards">
@@ -159,26 +229,44 @@
     <section id="match-view" aria-labelledby="match-title" hidden>
       <div class="intro match-intro">
         <div>
-          <p class="variant">黄金岛玩法 · 单人牌局</p>
+          <p class="variant">黄金岛玩法 · 实战陪练</p>
           <h1 id="match-title" tabindex="-1">人机陪练</h1>
-          <p class="intro-description">与三位电脑对手打完一整局，体验开局下精、吃碰杠胡与终局结算。</p>
+          <p class="intro-description">与三位电脑对手练习，实时结算回头一笑、下精、胡牌与上精总分。</p>
         </div>
         <div class="match-controls">
           <label class="match-dealer-select">
-            <span>开局定庄</span>
-            <select id="match-dealer-mode">
-              <option value="human">你坐庄</option>
-              <option value="random">随机定庄</option>
+            <span>局制选择</span>
+            <select id="match-series-mode">
+              <option value="four_circles" selected>4 圈大局（16 局）</option>
+              <option value="one_circle">1 圈（4 局）</option>
+              <option value="single">单局练习</option>
+            </select>
+          </label>
+          <label class="match-dealer-select">
+            <span>电脑对手</span>
+            <select id="match-opponents" aria-describedby="opponent-note">
+              <option value="basic">入门陪练</option>
+              <option value="balanced" selected>标准 · 均衡</option>
+              <option value="attack">标准 · 进攻</option>
+              <option value="careful">标准 · 稳健</option>
+              <option value="mixed">标准 · 混合桌</option>
             </select>
           </label>
           <label class="match-hint-toggle">
             <input type="checkbox" id="match-live-hint-toggle" checked>
             <span>局中关键提醒</span>
           </label>
-          <button type="button" id="match-start" class="primary green">重新开局</button>
+          <button type="button" id="match-start" class="primary green">新开一大局</button>
+          <button type="button" id="match-export" class="quiet-button">导出实战数据</button>
         </div>
       </div>
+      <p class="small-print" id="opponent-note" aria-live="polite"></p>
+      <p class="storage-notice" id="match-storage-notice" role="status" hidden></p>
       <div class="table match-table" id="match-table">
+        <div class="match-series-bar" id="match-series-bar" aria-label="大局进度与实时总分">
+          <div class="match-series-progress" id="match-series-progress"></div>
+          <div class="match-series-scores" id="match-series-scores"></div>
+        </div>
         <div class="match-topbar">
           <div class="match-jing-group" id="match-jing-bar" aria-label="本局上下精"></div>
           <div class="match-meta">
@@ -187,8 +275,8 @@
           </div>
         </div>
         <p class="match-notice" id="match-notice" aria-live="polite"></p>
-        <details class="match-opening-box" id="match-opening-box">
-          <summary><span id="match-opening-summary">开局下精</span></summary>
+        <details class="match-opening-box" id="match-opening-box" open>
+          <summary><span id="match-opening-summary">开局记分</span></summary>
           <div id="match-opening-detail"></div>
         </details>
         <div class="match-board" id="match-board">
@@ -200,17 +288,20 @@
           </div>
           <div class="match-seat match-seat-self" id="match-seat-0"></div>
         </div>
-        <div class="hand-area match-hand-area">
-          <div class="hand-heading">
-            <span id="match-hand-heading">你的手牌</span>
-            <span id="match-hand-meta"></span>
+        <div class="match-dock">
+          <div class="hand-area match-hand-area">
+            <div class="hand-heading">
+              <span id="match-hand-heading">你的手牌</span>
+              <span id="match-hand-meta"></span>
+            </div>
+            <div class="hand match-hand" id="match-hand" role="group" aria-label="你的手牌"></div>
           </div>
-          <div class="hand match-hand" id="match-hand" role="group" aria-label="你的手牌"></div>
-        </div>
-        <div class="match-live-hint" id="match-live-hint" role="status" aria-live="polite" hidden></div>
-        <div class="match-action-bar" id="match-action-bar">
-          <p id="match-action-hint" aria-live="polite"></p>
-          <div class="match-action-buttons" id="match-action-buttons"></div>
+          <div class="match-live-hint" id="match-live-hint" role="status" aria-live="polite" hidden></div>
+          <div id="defense-live" hidden></div>
+          <div class="match-action-bar" id="match-action-bar">
+            <p id="match-action-hint" aria-live="polite"></p>
+            <div class="match-action-buttons" id="match-action-buttons"></div>
+          </div>
         </div>
       </div>
       <section class="result match-settlement" id="match-settlement" aria-labelledby="match-settlement-title" hidden>
@@ -223,15 +314,23 @@
           <button type="button" id="match-restart" class="primary green">再来一局 <span aria-hidden="true">↻</span></button>
         </div>
         <div class="match-end-tabs" id="match-end-tabs" role="tablist" aria-label="终局视图切换">
-          <button type="button" class="match-end-tab" id="match-tab-settlement" role="tab" aria-selected="true">单局结算</button>
+          <button type="button" class="match-end-tab" id="match-tab-settlement" role="tab" aria-selected="true">本把结算</button>
           <button type="button" class="match-end-tab" id="match-tab-review" role="tab" aria-selected="false">关键复盘</button>
+          <button type="button" class="match-end-tab" id="match-tab-series" role="tab" aria-selected="false">大局战绩</button>
         </div>
+        <button type="button" class="quiet-button" id="match-replay" hidden>逐步回放</button>
+        <div id="diagnosis-strip" hidden></div>
+        <div id="defense-review" hidden></div>
         <div id="match-settlement-panel">
           <p class="match-pending-alert" id="match-pending-alert" role="status" hidden></p>
-          <dl class="score-totals" id="match-score-totals" aria-label="四家总净分"></dl>
+          <p class="match-score-caption" id="match-closing-caption">本把终局得分（胡牌分 + 上精分）</p>
+          <dl class="score-totals" id="match-closing-totals" aria-label="本把终局净分"></dl>
+          <p class="match-score-caption" id="match-cumulative-caption">大局累计总分</p>
+          <dl class="score-totals match-cumulative-totals" id="match-score-totals" aria-label="四家大局累计总分"></dl>
+          <div class="match-hand-stage-summary" id="match-hand-stage-summary"></div>
           <div class="match-jing-breakdown" id="match-jing-breakdown"></div>
           <details id="match-score-details" open>
-            <summary>查看分阶段逐笔收付</summary>
+            <summary>查看本把分阶段逐笔收付</summary>
             <div id="match-score-transfers"></div>
           </details>
           <section class="match-reveal" aria-label="终局四家手牌">
@@ -240,6 +339,7 @@
           </section>
         </div>
         <section class="match-review" id="match-review" aria-label="关键回合复盘" hidden>
+          <div class="match-review-hand-banner" id="match-review-hand-banner" hidden></div>
           <div class="match-review-head">
             <div>
               <h3>关键回合复盘</h3>
@@ -255,10 +355,56 @@
           <div class="match-review-tabs" id="match-review-tabs" role="tablist" aria-label="关键回合列表"></div>
           <article class="match-review-detail" id="match-review-detail" hidden></article>
         </section>
+        <section class="match-series-panel" id="match-series-panel" aria-label="大局战绩汇总" hidden>
+          <div class="match-series-banner" id="match-series-banner"></div>
+          <div class="match-series-ranking" id="match-series-ranking"></div>
+          <div class="match-series-stats" id="match-series-stats"></div>
+          <div class="match-series-ledger-wrap">
+            <h3>各把得分流水</h3>
+            <div class="match-series-ledger" id="match-series-ledger"></div>
+          </div>
+        </section>
       </section>
     </section>
     <footer class="footer"><span>牌效按各题目标和已知牌的余张上限比较。</span><a href="https://www.80166.com/guide/rule/ncmj.html" target="_blank" rel="noreferrer">黄金岛规则来源 ↗</a></footer>
   </main>
+  <dialog id="export-dialog" aria-labelledby="export-title">
+    <header class="dialog-head">
+      <h2 id="export-title">导出实战数据</h2>
+      <button type="button" class="close-button" id="close-export" aria-label="关闭导出">×</button>
+    </header>
+    <div class="dialog-content">
+      <p id="export-summary" role="status"></p>
+      <p class="small-print">包含当前大局的手牌、公开动作、牌效分析和四家得分，以及最近 100 把有记录的诊断汇总。数据只在本机生成，不会自动上传。</p>
+      <p class="small-print">新开大局会替换逐把明细。请在新开前导出。旧存档只能导出仍保留的记录。</p>
+      <textarea id="export-text" readonly hidden rows="6" aria-label="实战数据 JSON"></textarea>
+      <p id="export-message" role="status"></p>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="primary green" id="export-download" disabled>下载 JSON</button>
+      <button type="button" class="quiet-button" id="export-copy" disabled>复制数据</button>
+    </div>
+  </dialog>
+  <dialog id="exam-dialog" aria-labelledby="exam-title">
+    <header class="dialog-head"><h2 id="exam-title">无提示水平测试</h2><button type="button" class="quiet-button" id="pause-exam">暂停 / 返回</button></header>
+    <div class="dialog-content" id="exam-body"></div>
+  </dialog>
+  <dialog id="growth-dialog" aria-labelledby="growth-title">
+    <header class="dialog-head"><h2 id="growth-title">成长档案</h2><button type="button" id="close-growth" class="close-button" aria-label="关闭成长档案">×</button></header>
+    <div class="dialog-content" id="growth-content"></div>
+  </dialog>
+  <dialog id="replay-dialog" aria-labelledby="replay-title">
+    <header class="dialog-head"><h2 id="replay-title">逐步回放</h2><button type="button" id="close-replay" class="close-button" aria-label="关闭回放">×</button></header>
+    <div class="dialog-content" id="replay-body"></div>
+  </dialog>
+  <dialog id="defense-dialog" aria-labelledby="defense-title">
+    <header class="dialog-head"><h2 id="defense-title" tabindex="-1"></h2><button type="button" id="close-defense" class="close-button" aria-label="关闭防守分析">×</button></header>
+    <div class="dialog-content" id="defense-body"></div>
+  </dialog>
+  <dialog id="diagnosis-dialog" aria-labelledby="diagnosis-title">
+    <header class="dialog-head"><h2 id="diagnosis-title"></h2><button class="close-button" id="close-diagnosis" type="button" aria-label="关闭诊断">×</button></header>
+    <div class="dialog-content" id="diagnosis-body"></div>
+  </dialog>
   <dialog id="rules-dialog" aria-labelledby="rules-title">
     <header class="dialog-head"><h2 id="rules-title">规则文档</h2><button class="close-button" id="close-rules" type="button" aria-label="关闭规则文档">×</button></header>
     <div class="dialog-content">
@@ -276,6 +422,9 @@
   <script type="application/json" id="rules-data">/* RULES */</script>
   <script type="application/json" id="scoring-data">/* SCORING */</script>
   <script type="application/json" id="practice-solutions">/* PRACTICE SOLUTIONS */</script>
+  <script type="application/json" id="defense-model">/* DEFENSE MODEL */</script>
+  <script id="simulation-source">/* SIMULATION */</script>
+  <script id="review-source">/* REVIEW */</script>
   <script>/* SCRIPTS */</script>
 </body>
 </html>

@@ -83,7 +83,7 @@ const RoundScoring = (() => {
 
   function settle(round, table) {
     if (!round || !validSeat(round.dealer)) return { ok: false, issues: ["需要庄家的座位"] };
-    const { dealer, openingJing, closingJing, win, copyDealer } = round;
+    const { dealer, lookbackJing, openingJing, closingJing, win, copyDealer } = round;
     const issues = [];
     const transfers = [];
     const totals = [0, 0, 0, 0];
@@ -111,9 +111,16 @@ const RoundScoring = (() => {
       });
     }
 
-    if (openingJing === undefined && closingJing === undefined && win === undefined && copyDealer !== true) {
+    if (
+      lookbackJing === undefined &&
+      openingJing === undefined &&
+      closingJing === undefined &&
+      win === undefined &&
+      copyDealer !== true
+    ) {
       issues.push("需要至少一个已知的结算项目");
     }
+    if (lookbackJing !== undefined) settleJing("lookback", "回头一笑", lookbackJing);
     if (openingJing !== undefined) {
       const scores = openingJing && !Array.isArray(openingJing)
         ? countOpeningJing(openingJing, dealer)

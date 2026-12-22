@@ -169,7 +169,7 @@ const MatchReview = (() => {
     return cached;
   }
 
-  function computeShanten(tiles, seatMelds, jing) {
+  function computeShanten(tiles, seatMelds, jing, routes = null) {
     const meldCount = Array.isArray(seatMelds) ? seatMelds.length : 0;
     const needMelds = 4 - meldCount;
     const targetHand13 = 13 - meldCount * 3;
@@ -226,6 +226,7 @@ const MatchReview = (() => {
     }
     let shanten = targetHand13 - Math.min(targetHand13 + 1, bestKept + wild);
 
+    if (routes) routes.basic = shanten;
     if (meldCount === 0) {
       let pairs = 0;
       let singles = 0;
@@ -235,6 +236,7 @@ const MatchReview = (() => {
       }
       const kept7 = 2 * Math.min(pairs, 7) + Math.min(singles, Math.max(0, 7 - pairs));
       const shanten7 = 13 - Math.min(14, kept7 + wild);
+      if (routes) routes.pairs = shanten7;
       if (shanten7 < shanten) shanten = shanten7;
 
       let honorKeep = 0;
@@ -256,6 +258,7 @@ const MatchReview = (() => {
       }
       const kept13 = Math.min(14, honorKeep + suitKeepTotal);
       const shanten13 = 13 - Math.min(14, kept13 + wild);
+      if (routes) routes.thirteen = shanten13;
       if (shanten13 < shanten) shanten = shanten13;
     }
 
@@ -1049,6 +1052,16 @@ const MatchReview = (() => {
         ? tileKindOf(actualAction.tile)
         : null;
 
+      // Capture before the mistake threshold and top-three filter to keep the denominator unbiased.
+      const observe = result => {
+        if (!options?.onDiscard || !result?.canAnalyze || result.table.bestTotal <= 0) return;
+        const chosen = result.table.discards.find(o => o.discard === actualDiscardTile);
+        if (chosen && result.table.discards.length > 1) {
+          options.onDiscard(snapshot, event.seq, result, chosen, isHighScoreRoute(result.table, chosen));
+        }
+      };
+      if (actualDiscardTile !== null && !huAction && hasTenpaiDiscard) observe(dualTenpai);
+
       if (huAction) {
         category = "hu_window";
         categoryLabel = "胡牌时机";
@@ -1073,10 +1086,18 @@ const MatchReview = (() => {
           meldSim = simulateMeldChoices(snapshot, { scoringTable });
         } else if (dualTenpai?.canAnalyze && hasTenpaiDiscard) {
           dual = dualTenpai;
+        } else if (options?.onDiscard && actualDiscardTile !== null && snapshot.phase === "turn") {
+          const near = analyzeIshantenDual(snapshot);
+          if (near.table?.bestTotal || near.theory?.bestTotal) observe(near);
+          else {
+            const far = analyzeMultiShantenDual(snapshot);
+            if (far.shanten >= 2) observe(far);
+          }
         }
       } else if (snapshot.phase === "turn" && actualAction.type === "discard") {
         const dualIshanten = analyzeIshantenDual(snapshot);
         if (dualIshanten.canAnalyze && (dualIshanten.table.bestTotal > 0 || dualIshanten.theory.bestTotal > 0)) {
+          observe(dualIshanten);
           const actualTable = dualIshanten.table.discards.find(item => item.discard === actualDiscardTile) || {
             discard: actualDiscardTile,
             advances: [],
@@ -1097,6 +1118,7 @@ const MatchReview = (() => {
           if (!dualMulti.canAnalyze || dualMulti.shanten < 2 || (dualMulti.table.bestTotal === 0 && dualMulti.theory.bestTotal === 0)) {
             continue;
           }
+          observe(dualMulti);
           const actualTable = dualMulti.table.discards.find(item => item.discard === actualDiscardTile) || {
             discard: actualDiscardTile,
             shanten: dualMulti.table.minShanten + 1,
@@ -1255,6 +1277,7 @@ const MatchReview = (() => {
     SCOPE_NOTE_HU,
     SCOPE_NOTE_ISHANTEN,
     SCOPE_NOTE_MULTISHANTEN,
+    evaluatePostMeldBest,
     computeShanten,
     theoryCountsFromSnapshot,
     visibleCountsFromSnapshot,

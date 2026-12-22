@@ -516,5 +516,379 @@ test("单文件 dist/index.html 已包含人机陪练界面与 MatchPlay 脚本"
   assert(html.includes('id="show-match"'));
   assert(html.includes('id="match-view"'));
   assert(html.includes('id="match-settlement"'));
+  assert(html.includes('id="match-series-mode"'));
+  assert(html.includes('id="match-series-bar"'));
+  assert(html.includes('id="match-series-panel"'));
   assert(html.includes("const MatchPlay ="));
+  assert(html.includes("createSeries"));
+});
+
+function makeQuickDealerWinWall(dealer, upperFlip = 30, lowerFlip = 32) {
+  const nonDealerBase = [
+    [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25],
+    [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26],
+    [0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 28, 29, 33],
+  ];
+  const dealerWinHand = [0, 1, 2, 3, 4, 5, 9, 10, 11, 18, 19, 20, 27, 27];
+  const hands = [null, null, null, null];
+  let otherIdx = 0;
+  for (let seat = 0; seat < 4; seat++) {
+    hands[seat] = seat === dealer ? dealerWinHand : nonDealerBase[otherIdx++];
+  }
+  return buildCustomWall({ dealer, hands, upperFlip, lowerFlip });
+}
+
+function makeQuickNonDealerWinWall(dealer, winnerOffset = 2, upperFlip = 30, lowerFlip = 32) {
+  const winner = (dealer + winnerOffset) % 4;
+  const hands = [null, null, null, null];
+  const fillers = [
+    [1, 3, 5, 7, 10, 12, 14, 16, 19, 21, 23, 25, 28],
+    [2, 4, 6, 8, 11, 13, 15, 17, 20, 22, 24, 26, 29],
+  ];
+  let fillerIdx = 0;
+  for (let seat = 0; seat < 4; seat++) {
+    if (seat === dealer) {
+      hands[seat] = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 33];
+    } else if (seat === winner) {
+      hands[seat] = [0, 1, 2, 3, 4, 5, 9, 10, 11, 18, 19, 20, 33];
+    } else {
+      hands[seat] = fillers[fillerIdx++];
+    }
+  }
+  return { winner, ...buildCustomWall({ dealer, hands, upperFlip, lowerFlip }) };
+}
+
+function finishWithDealerHu(series) {
+  const state = series.currentHand.state;
+  const hu = Match.legalActions(state, state.dealer).find(action => action.type === "hu");
+  assert(hu, "庄家应可直接天胡");
+  assert.equal(Match.applyAction(state, hu).ok, true);
+  assert.equal(state.phase, "ended");
+  return MatchPlay.finishSeriesHand(series, scoringTable);
+}
+
+function finishWithNonDealerHu(series, winner) {
+  const state = series.currentHand.state;
+  assert.equal(Match.applyAction(state, { windowId: state.windowId, seat: state.dealer, type: "discard", tile: 33 }).ok, true);
+  while (state.phase !== "ended") {
+    const seat = MatchPlay.nextResponderSeat(state);
+    const legal = Match.legalActions(state, seat);
+    const action = seat === winner
+      ? legal.find(item => item.type === "hu")
+      : legal.find(item => item.type === "pass");
+    assert(action);
+    assert.equal(Match.applyAction(state, action).ok, true);
+  }
+  return MatchPlay.finishSeriesHand(series, scoringTable);
+}
+
+function finishWithDraw(series) {
+  const state = series.currentHand.state;
+  let safety = 0;
+  while (state.phase !== "ended" && safety < 500) {
+    const seat = MatchPlay.nextResponderSeat(state);
+    const legal = Match.legalActions(state, seat);
+    let action;
+    if (state.phase === "turn") {
+      const discards = legal.filter(item => item.type === "discard");
+      action = discards[discards.length - 1];
+    } else {
+      action = legal.find(item => item.type === "pass") || legal[0];
+    }
+    assert.equal(Match.applyAction(state, action).ok, true);
+    safety++;
+  }
+  assert.equal(state.phase, "ended");
+  assert.equal(state.endResult.type, "draw_game");
+  return MatchPlay.finishSeriesHand(series, scoringTable);
+}
+
+function assertZeroSumVec(vec) {
+  assert.equal(vec.reduce((sum, value) => sum + value, 0), 0);
+}
+
+test("大局首把无回头一笑；第 2 把回头一笑与本把下精独立结算不合并，支持 12 精分上限", () => {
+  const first = makeQuickDealerWinWall(0, 28, 32); // 上精：南(28)正、西(29)副
+  const series = MatchPlay.createSeries({
+    mode: "four_circles",
+    dealer: 0,
+    wall: first.wall,
+    dice: first.dice,
+    scoringTable,
+  });
+  assert.equal(series.mode, "four_circles");
+  assert.equal(series.totalSlots, 16);
+  assert.equal(series.slotIndex, 0);
+  assert.equal(series.handIndex, 1);
+  assert.deepEqual(plain(series.baseTotals), [0, 0, 0, 0]);
+  assert.equal(series.currentHand.openingSettlement.lookback, null);
+  assert.deepEqual(plain(series.totals), plain(series.currentHand.openingSettlement.lower.totals));
+  assertZeroSumVec(series.totals);
+
+  const hand1Done = finishWithDealerHu(series);
+  assert.equal(hand1Done.ok, true);
+  assert.deepEqual(plain(series.prevUpperJing), { primary: 28, secondary: 29 });
+  const totalsAfterHand1 = [...series.totals];
+  assertZeroSumVec(totalsAfterHand1);
+
+  // 第 2 把：座位 0 持有上一把上精 28+29（3 分回头一笑）与本把下精 32+33（3 分下精），其余三家均为 0
+  // 两者不合并冲关：回头一笑 霸王精 [+18,-6,-6,-6]，下精 霸王精 [+18,-6,-6,-6]，开局合计 [+36,-12,-12,-12]
+  const second = buildCustomWall({
+    dealer: 0,
+    hands: [
+      [0, 1, 2, 3, 4, 5, 9, 10, 11, 18, 28, 29, 32, 33],
+      [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24],
+      [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25],
+      [0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 27, 30, 31],
+    ],
+    upperFlip: 27,
+    lowerFlip: 32, // 下精：发(32)正、白(33)副
+  });
+  const started2 = MatchPlay.startNextSeriesHand(series, {
+    wall: second.wall,
+    dice: second.dice,
+    scoringTable,
+  });
+  assert.equal(started2.ok, true);
+  const open2 = series.currentHand.openingSettlement;
+  assert(open2.lookback);
+  assert.deepEqual(plain(open2.lookback.jingScores), [3, 0, 0, 0]);
+  assert.deepEqual(plain(open2.lookback.totals), [18, -6, -6, -6]);
+  assert.deepEqual(plain(open2.lower.jingScores), [3, 0, 0, 0]);
+  assert.deepEqual(plain(open2.lower.totals), [18, -6, -6, -6]);
+  assert.deepEqual(plain(open2.totals), [36, -12, -12, -12]);
+  assert(!open2.transfers.some(entry => entry.reason.includes("冲关")));
+  assert.deepEqual(
+    plain(series.totals),
+    totalsAfterHand1.map((val, idx) => val + open2.totals[idx])
+  );
+
+  // 验证上一把上精在本把起手达到 4 正 + 4 副（12 精分）也能正常独立结算
+  const maxWall = buildCustomWall({
+    dealer: 0,
+    hands: [
+      [0, 1, 2, 3, 4, 5, 9, 10, 11, 18, 19, 20, 21, 22],
+      [30, 30, 30, 30, 31, 31, 31, 31, 0, 2, 4, 6, 8],
+      [1, 3, 5, 7, 12, 14, 16, 18, 20, 22, 24, 26, 28],
+      [0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 27, 28, 29],
+    ],
+    upperFlip: 27,
+    lowerFlip: 28,
+  });
+  const maxState = Match.create({ dealer: 0, wall: maxWall.wall, dice: maxWall.dice, scoringTable });
+  const maxOpening = checkZeroSum(MatchPlay.settleOpening(maxState, scoringTable, {
+    prevUpperJing: { primary: 30, secondary: 31 },
+  }));
+  assert.deepEqual(plain(maxOpening.lookback.jingScores), [0, 12, 0, 0]);
+  assert.deepEqual(plain(maxOpening.lookback.totals), [-216, 648, -216, -216]);
+});
+
+test("4 圈大局轮庄与保庄：庄胡连庄、臭庄保庄、闲胡逆时针换庄，第 16 局保庄直至闲胡才收尾", () => {
+  const hand1Wall = makeQuickDealerWinWall(1, 30, 32);
+  const series = MatchPlay.createSeries({
+    mode: "four_circles",
+    dealer: 1,
+    wall: hand1Wall.wall,
+    dice: hand1Wall.dice,
+    scoringTable,
+  });
+
+  // 第 1 局第 1 把：庄家 1 胡牌 -> 继续坐庄，不消耗局号
+  const r1 = finishWithDealerHu(series);
+  assert.equal(r1.ok, true);
+  assert.equal(series.status, "hand_ended");
+  assert.equal(series.nextHandPlan.reason, "dealer_win_keep");
+  assert.equal(series.nextHandPlan.slotIndex, 0);
+  assert.equal(series.nextHandPlan.dealer, 1);
+  assert.equal(series.nextHandPlan.streak, 1);
+
+  // 第 1 局第 2 把：臭庄 -> 继续坐庄，仍为第 1 局（streak = 2）
+  const drawWall = buildCustomWall({
+    dealer: 1,
+    hands: [
+      [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24],
+      [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27],
+      [0, 3, 6, 9, 12, 15, 18, 21, 24, 28, 29, 30, 31],
+      [1, 4, 7, 10, 13, 16, 19, 22, 25, 28, 29, 32, 33],
+    ],
+    upperFlip: 27,
+    lowerFlip: 28,
+  });
+  assert.equal(MatchPlay.startNextSeriesHand(series, { wall: drawWall.wall, dice: drawWall.dice, scoringTable }).ok, true);
+  assert.equal(series.slotIndex, 0);
+  assert.equal(series.dealer, 1);
+  assert.equal(series.streak, 1);
+  assert.equal(series.handIndex, 2);
+  const r2 = finishWithDraw(series);
+  assert.equal(r2.ok, true);
+  assert.equal(series.nextHandPlan.reason, "draw_keep");
+  assert.equal(series.nextHandPlan.slotIndex, 0);
+  assert.equal(series.nextHandPlan.dealer, 1);
+  assert.equal(series.nextHandPlan.streak, 2);
+
+  // 第 1 局第 3 把：闲家 3（对家）胡牌 -> 逆时针轮给庄家 1 的下家 2，推进到第 2 局
+  const hand3Wall = makeQuickNonDealerWinWall(1, 2, 30, 32);
+  assert.equal(MatchPlay.startNextSeriesHand(series, { wall: hand3Wall.wall, dice: hand3Wall.dice, scoringTable }).ok, true);
+  assert.equal(series.slotIndex, 0);
+  assert.equal(series.streak, 2);
+  assert.equal(series.handIndex, 3);
+  const r3 = finishWithNonDealerHu(series, hand3Wall.winner);
+  assert.equal(r3.ok, true);
+  assert.equal(series.nextHandPlan.reason, "non_dealer_win_rotate");
+  assert.equal(series.nextHandPlan.slotIndex, 1);
+  assert.equal(series.nextHandPlan.dealer, 2);
+  assert.equal(series.nextHandPlan.streak, 0);
+
+  // 推进剩余第 2 局 .. 第 15 局（slotIndex 1..14）均为闲家胡牌
+  for (let expectedSlot = 1; expectedSlot <= 14; expectedSlot++) {
+    const expectedDealer = (1 + expectedSlot) % 4;
+    const w = makeQuickNonDealerWinWall(expectedDealer, 1, 30, 32);
+    assert.equal(MatchPlay.startNextSeriesHand(series, { wall: w.wall, dice: w.dice, scoringTable }).ok, true);
+    assert.equal(series.slotIndex, expectedSlot);
+    assert.equal(series.dealer, expectedDealer);
+    assert.equal(series.streak, 0);
+    const res = finishWithNonDealerHu(series, w.winner);
+    assert.equal(res.ok, true);
+    assert.equal(series.status, "hand_ended");
+  }
+
+  // 第 4 圈 · 第 16 局（slotIndex = 15，庄家 = (1 + 15) % 4 = 0）
+  const slot16Keep = makeQuickDealerWinWall(0, 30, 32);
+  assert.equal(MatchPlay.startNextSeriesHand(series, { wall: slot16Keep.wall, dice: slot16Keep.dice, scoringTable }).ok, true);
+  const p16 = MatchPlay.getSeriesProgress(series);
+  assert.equal(p16.circleNumber, 4);
+  assert.equal(p16.roundNumber, 16);
+  assert.equal(series.dealer, 0);
+  // 第 16 局庄家胡牌：继续保庄，不结束大局
+  finishWithDealerHu(series);
+  assert.equal(series.status, "hand_ended");
+  assert.equal(series.nextHandPlan.slotIndex, 15);
+  assert.equal(series.nextHandPlan.dealer, 0);
+  assert.equal(series.nextHandPlan.streak, 1);
+
+  // 第 16 局闲家胡牌：本场 4 圈大局正式结束，不再触发下一把或回头一笑
+  const slot16End = makeQuickNonDealerWinWall(0, 1, 30, 32);
+  assert.equal(MatchPlay.startNextSeriesHand(series, { wall: slot16End.wall, dice: slot16End.dice, scoringTable }).ok, true);
+  assert.equal(series.slotIndex, 15);
+  assert.equal(series.streak, 1);
+  finishWithNonDealerHu(series, slot16End.winner);
+  assert.equal(series.status, "series_ended");
+  assert.equal(series.nextHandPlan, null);
+  assert.equal(series.history.length, 19); // 16 局 + 3 次连庄/臭庄保庄
+  assert.equal(MatchPlay.startNextSeriesHand(series, { scoringTable }).ok, false);
+
+  // 全场每把收支与总分严格守恒
+  let running = [0, 0, 0, 0];
+  series.history.forEach((record, index) => {
+    if (index === 0) {
+      assert.equal(record.prevUpperJing, null);
+      assert.deepEqual(plain(record.lookbackTotals), [0, 0, 0, 0]);
+    } else {
+      assert.deepEqual(plain(record.prevUpperJing), plain(series.history[index - 1].upperJing));
+    }
+    for (let seat = 0; seat < 4; seat++) {
+      const expectedHand =
+        record.lookbackTotals[seat] +
+        record.openingLowerTotals[seat] +
+        record.copyDealerTotals[seat] +
+        record.closingWinAndJingTotals[seat];
+      assert.equal(record.handTotals[seat], expectedHand);
+      running[seat] += record.handTotals[seat];
+    }
+    assertZeroSumVec(record.handTotals);
+    assert.deepEqual(plain(record.cumulativeTotalsAfter), running);
+    assertZeroSumVec(record.cumulativeTotalsAfter);
+  });
+  assert.deepEqual(plain(series.totals), running);
+});
+
+test("抄庄实时入账与终局仅结胡牌+上精不重算，单局练习打完即止，且支持序列化续打", () => {
+  // 构造首圈四家都打 0（一万）触发抄庄，随后座位 1 胡牌终局
+  const copyWall = buildCustomWall({
+    dealer: 0,
+    hands: [
+      [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 33],
+      [1, 2, 3, 4, 5, 6, 9, 10, 11, 18, 19, 20, 33],
+      [0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 28, 29, 32],
+      [0, 4, 7, 10, 13, 16, 19, 22, 25, 27, 28, 29, 31],
+    ],
+    liveDraws: [0, 26, 26, 26],
+    upperFlip: 30,
+    lowerFlip: 32,
+  });
+  const series = MatchPlay.createSeries({
+    mode: "one_circle",
+    dealer: 0,
+    wall: copyWall.wall,
+    dice: copyWall.dice,
+    scoringTable,
+  });
+  const afterOpenTotals = [...series.totals];
+  const state = series.currentHand.state;
+
+  // 四家首轮各打出 0（一万），触发抄庄
+  for (let turn = 0; turn < 4; turn++) {
+    const seat = state.activeSeat;
+    assert.equal(Match.applyAction(state, { windowId: state.windowId, seat, type: "discard", tile: 0 }).ok, true);
+    while (state.phase === "discard_response") {
+      const responder = MatchPlay.nextResponderSeat(state);
+      assert.equal(Match.applyAction(state, { windowId: state.windowId, seat: responder, type: "pass" }).ok, true);
+    }
+    const sync = MatchPlay.syncSeriesCopyDealer(series, scoringTable);
+    if (turn < 3) {
+      assert.equal(sync.triggered, false);
+    } else {
+      assert.equal(sync.triggered, true);
+      assert.deepEqual(plain(sync.totals), [-15, 5, 5, 5]);
+    }
+  }
+  // 抄庄已实时入账，重复调用幂等
+  assert.equal(MatchPlay.syncSeriesCopyDealer(series, scoringTable).triggered, false);
+  assert.deepEqual(plain(series.totals), afterOpenTotals.map((val, idx) => val + [-15, 5, 5, 5][idx]));
+
+  // 途中序列化并恢复，状态与实时分数完全一致
+  const midSnapshot = MatchPlay.serializeSeries(series);
+  assert.equal(midSnapshot.currentHand.state.scoringTable, null);
+  const restoredMid = MatchPlay.deserializeSeries(midSnapshot, scoringTable);
+  assert(restoredMid);
+  assert.deepEqual(plain(restoredMid.totals), plain(series.totals));
+  assert.equal(restoredMid.currentHand.copyDealerApplied, true);
+
+  // 庄家 0 打 33，座位 1 点炮胡，终局仅计胡牌 + 上精，不重复计算下精与抄庄
+  const rState = restoredMid.currentHand.state;
+  assert.equal(Match.applyAction(rState, { windowId: rState.windowId, seat: 0, type: "discard", tile: 33 }).ok, true);
+  const hu = Match.legalActions(rState, 1).find(action => action.type === "hu");
+  assert(hu);
+  assert.equal(Match.applyAction(rState, hu).ok, true);
+  const fin = MatchPlay.finishSeriesHand(restoredMid, scoringTable);
+  assert.equal(fin.ok, true);
+  const singleMatchTotals = MatchPlay.settleMatch(rState, scoringTable).totals;
+  assert.deepEqual(plain(restoredMid.totals), plain(singleMatchTotals));
+  assert.deepEqual(plain(fin.record.handTotals), plain(singleMatchTotals));
+  // 重复调用 finishSeriesHand 幂等，不会二次加分
+  const finAgain = MatchPlay.finishSeriesHand(restoredMid, scoringTable);
+  assert.equal(finAgain.alreadyFinished, true);
+  assert.deepEqual(plain(restoredMid.totals), plain(singleMatchTotals));
+
+  // 结算态序列化恢复后可继续进入下一把
+  const endSnapshot = MatchPlay.serializeSeries(restoredMid);
+  const restoredEnd = MatchPlay.deserializeSeries(endSnapshot, scoringTable);
+  assert.equal(restoredEnd.status, "hand_ended");
+  assert.equal(MatchPlay.startNextSeriesHand(restoredEnd, { seed: 99, scoringTable }).ok, true);
+  assert.equal(restoredEnd.handIndex, 2);
+  assert.equal(restoredEnd.slotIndex, 1);
+  assert.equal(restoredEnd.dealer, 1);
+
+  // 单局练习模式：即便庄家胡牌也在 1 把后直接结束
+  const singleWall = makeQuickDealerWinWall(0, 30, 32);
+  const singleSeries = MatchPlay.createSeries({
+    mode: "single",
+    dealer: 0,
+    wall: singleWall.wall,
+    dice: singleWall.dice,
+    scoringTable,
+  });
+  finishWithDealerHu(singleSeries);
+  assert.equal(singleSeries.status, "series_ended");
+  assert.equal(singleSeries.history.length, 1);
 });

@@ -164,15 +164,19 @@ function updateMistakes(question, correct, reviewing = false) {
 
 function showView(view) {
   $("#practice-view").hidden = view !== "practice";
+  $("#academy-view").hidden = view !== "academy";
   $("#analysis-view").hidden = view !== "analysis";
   $("#mistakes-view").hidden = view !== "mistakes";
   $("#match-view").hidden = view !== "match";
+  $("#online-view").hidden = view !== "online";
+  online.switchView(view === "online");
   const tab = view === "practice" && retry ? "mistakes" : view;
-  for (const name of ["practice", "analysis", "mistakes", "match"]) {
+  for (const name of ["practice", "academy", "analysis", "mistakes", "match", "online"]) {
     $(`#show-${name}`).setAttribute("aria-pressed", String(name === tab));
   }
   if (view === "match") {
     onEnterMatchView();
+    focusMobileTable();
   } else {
     clearMatchTimer();
   }
@@ -193,11 +197,14 @@ function showMistakes() {
   }
   const list = $("#mistakes-list");
   list.replaceChildren();
-  const size = [...mistakeIds].filter(id => questionsById.has(id)).length;
-  $("#mistakes-count").textContent = `待重练 ${size} 题`;
+  const size = [...mistakeIds].filter(id => questionsById.has(id) || Academy.catalog.has(id)).length;
+  trainingUI.render();
+  defenseUI.renderSaved();
+  $("#mistakes-count").textContent = `练习题待重练 ${size} 题 · 实战错题单独记录进度`;
   $("#mistakes-empty").hidden = mistakeIds.size !== 0;
   for (const id of mistakeIds) {
-    const question = questionsById.get(id);
+    const school = Academy.catalog.get(id);
+    const question = school ?? questionsById.get(id);
     const item = element("li", "mistake-item");
     const text = element("div");
     if (!question) {
@@ -206,12 +213,13 @@ function showMistakes() {
       item.append(text);
     } else {
       const topic = rounds.find(round => round.id === question.category);
-      const subtitle = topic ? `${topic.label} · 第 ${topic.questions.indexOf(question) + 1} 题` : "出牌练习";
+      const subtitle = school ? academyUI.subtitle(school) : topic ? `${topic.label} · 第 ${topic.questions.indexOf(question) + 1} 题` : "出牌练习";
       text.append(element("h2", null, question.topic), element("p", null, subtitle));
       const button = element("button", "quiet-button", "重练");
       button.type = "button";
       button.setAttribute("aria-label", `重练${question.topic}（${subtitle}）`);
       button.addEventListener("click", () => {
+        if (school) return academyUI.retry(school);
         retry = { question, answer: undefined };
         renderQuestion();
         showView("practice");
@@ -232,50 +240,162 @@ function element(tag, className, content) {
   return node;
 }
 
+const tilePalette = {
+  ink: "#192c4d",
+  red: "#9e2531",
+  green: "#18573b",
+  white: "#f8fafd",
+};
+const tileFont = "'Kaiti SC','STKaiti','Songti SC','Noto Serif CJK SC',KaiTi,SimSun,serif";
 const rankCharacters = "一二三四五六七八九";
-const pipPositions = [
-  [], [[2,2]], [[1,1],[3,3]], [[1,1],[2,2],[3,3]],
-  [[1,1],[1,3],[3,1],[3,3]], [[1,1],[1,3],[2,2],[3,1],[3,3]],
-  [[1,1],[1,3],[2,1],[2,3],[3,1],[3,3]],
-  [[1,1],[1,2],[1,3],[2,1],[2,3],[3,1],[3,3]],
-  [[1,1],[1,2],[1,3],[2,1],[2,3],[3,1],[3,2],[3,3]],
-  [[1,1],[1,2],[1,3],[2,1],[2,2],[2,3],[3,1],[3,2],[3,3]],
-];
+const honorGlyphs = ["東", "南", "西", "北", "中", "發", "白"];
+const tileSvgCache = new Map();
+
+function svgPin(cx, cy, radius, color) {
+  return (
+    `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="${color}"/>` +
+    `<circle cx="${cx}" cy="${cy}" r="${(radius * 0.72).toFixed(2)}" fill="${tilePalette.white}"/>` +
+    `<circle cx="${cx}" cy="${cy}" r="${(radius * 0.54).toFixed(2)}" fill="${color}"/>` +
+    `<circle cx="${cx}" cy="${cy}" r="${(radius * 0.3).toFixed(2)}" fill="${tilePalette.white}"/>` +
+    `<circle cx="${cx}" cy="${cy}" r="${(radius * 0.16).toFixed(2)}" fill="${color}"/>`
+  );
+}
+
+function svgOnePin() {
+  const petals = Array.from({ length: 12 }, (_, index) => {
+    const angle = (index * Math.PI) / 6;
+    const px = (30 + Math.cos(angle) * 16.5).toFixed(2);
+    const py = (40 + Math.sin(angle) * 16.5).toFixed(2);
+    return `<circle cx="${px}" cy="${py}" r="2.2" fill="${tilePalette.white}"/>`;
+  }).join("");
+  const corePetals = [
+    [30, 35.4], [34.6, 40], [30, 44.6], [25.4, 40],
+  ].map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="2.6" fill="${tilePalette.red}"/>`).join("");
+  return (
+    `<circle cx="30" cy="40" r="22.5" fill="${tilePalette.ink}"/>` +
+    `<circle cx="30" cy="40" r="20.4" fill="none" stroke="${tilePalette.white}" stroke-width="1.2"/>` +
+    petals +
+    `<circle cx="30" cy="40" r="12.6" fill="${tilePalette.white}"/>` +
+    `<circle cx="30" cy="40" r="11" fill="${tilePalette.ink}"/>` +
+    `<circle cx="30" cy="40" r="8.8" fill="${tilePalette.white}"/>` +
+    corePetals +
+    `<circle cx="30" cy="40" r="2.1" fill="${tilePalette.white}"/>` +
+    `<circle cx="30" cy="40" r="1.1" fill="${tilePalette.red}"/>`
+  );
+}
+
+function svgStick(cx, cy, width, height, color, angle = 0) {
+  const halfW = width / 2;
+  const halfH = height / 2;
+  const waist = halfW * 0.62;
+  const path = [
+    `M ${-halfW} ${-halfH + 2.4}`,
+    `Q 0 ${-halfH - 1.2} ${halfW} ${-halfH + 2.4}`,
+    `C ${halfW} ${-halfH * 0.45} ${waist} ${-halfH * 0.25} ${halfW * 0.92} 0`,
+    `C ${waist} ${halfH * 0.25} ${halfW} ${halfH * 0.45} ${halfW} ${halfH - 2.4}`,
+    `Q 0 ${halfH + 1.2} ${-halfW} ${halfH - 2.4}`,
+    `C ${-halfW} ${halfH * 0.45} ${-waist} ${halfH * 0.25} ${-halfW * 0.92} 0`,
+    `C ${-waist} ${-halfH * 0.25} ${-halfW} ${-halfH * 0.45} ${-halfW} ${-halfH + 2.4} Z`,
+  ].join(" ");
+  const transform = angle ? `translate(${cx} ${cy}) rotate(${angle})` : `translate(${cx} ${cy})`;
+  return (
+    `<g transform="${transform}">` +
+    `<path d="${path}" fill="${color}"/>` +
+    `<line x1="0" y1="${(-halfH + 3.2).toFixed(2)}" x2="0" y2="-2.2" stroke="${tilePalette.white}" stroke-width="1.35" stroke-linecap="round"/>` +
+    `<line x1="0" y1="2.2" x2="0" y2="${(halfH - 3.2).toFixed(2)}" stroke="${tilePalette.white}" stroke-width="1.35" stroke-linecap="round"/>` +
+    `<line x1="${(-halfW * 0.52).toFixed(2)}" y1="0" x2="${(halfW * 0.52).toFixed(2)}" y2="0" stroke="${tilePalette.white}" stroke-width="1.2" stroke-linecap="round"/>` +
+    `</g>`
+  );
+}
+
+function svgBird() {
+  return (
+    `<g fill="none" stroke-linecap="round" stroke-linejoin="round">` +
+    `<path d="M26 16 C28 11 34 11 36 15 C39 14 41 16 40 19" stroke="${tilePalette.red}" stroke-width="2.2"/>` +
+    `<circle cx="30" cy="21" r="6.2" fill="${tilePalette.green}"/>` +
+    `<path d="M35.5 20 L42 22 L35.2 24.2 Z" fill="${tilePalette.red}"/>` +
+    `<circle cx="31.5" cy="19.8" r="1.4" fill="${tilePalette.white}"/>` +
+    `<path d="M27 26 C20 33 19 45 26 52 C33 56 41 51 42 42 C42 35 37 29 33 26 Z" fill="${tilePalette.ink}"/>` +
+    `<path d="M24 34 C30 33 36 37 38 44 C32 46 25 43 24 34 Z" fill="${tilePalette.green}"/>` +
+    `<path d="M28 37 C32 37 35 40 36 44" stroke="${tilePalette.white}" stroke-width="1.4"/>` +
+    `<path d="M25 51 L17 65 M29 53 L25 67 M33 53 L35 67 M37 51 L44 64" stroke="${tilePalette.red}" stroke-width="2.6"/>` +
+    `<path d="M27 52 L21 66 M31 53 L30 68 M35 52 L40 66" stroke="${tilePalette.green}" stroke-width="2.2"/>` +
+    `<path d="M24 59 C28 57 33 57 38 59" stroke="${tilePalette.white}" stroke-width="1.3"/>` +
+    `</g>`
+  );
+}
+
+function svgWhiteDragon() {
+  return (
+    `<rect x="10.5" y="11.5" width="39" height="57" rx="4.5" fill="none" stroke="${tilePalette.ink}" stroke-width="2.5"/>` +
+    `<rect x="14.5" y="15.5" width="31" height="49" rx="2.5" fill="none" stroke="${tilePalette.ink}" stroke-width="1.25"/>` +
+    `<path d="M14.5 22.5 A7 7 0 0 0 21.5 15.5 M38.5 15.5 A7 7 0 0 0 45.5 22.5 M14.5 57.5 A7 7 0 0 1 21.5 64.5 M38.5 64.5 A7 7 0 0 1 45.5 57.5" fill="none" stroke="${tilePalette.ink}" stroke-width="1.35"/>`
+  );
+}
+
+function buildTileSvg(tile) {
+  const { ink, red, green } = tilePalette;
+  const rank = tile % 9 + 1;
+  let content = "";
+  if (tile < 9) {
+    content =
+      `<text x="30" y="33" text-anchor="middle" font-family="${tileFont}" font-size="28" font-weight="800" fill="${ink}" stroke="${ink}" stroke-width="0.45">${rankCharacters[rank - 1]}</text>` +
+      `<text x="30" y="66" text-anchor="middle" font-family="${tileFont}" font-size="30" font-weight="800" fill="${red}" stroke="${red}" stroke-width="0.45">萬</text>`;
+  } else if (tile < 18) {
+    const pinLayouts = {
+      2: [[30, 22.5, 11.4, ink], [30, 57.5, 11.4, ink]],
+      3: [[16.5, 18.5, 9.2, ink], [30, 40, 9.2, red], [43.5, 61.5, 9.2, ink]],
+      4: [[18.5, 22, 10.2, ink], [41.5, 22, 10.2, red], [18.5, 58, 10.2, red], [41.5, 58, 10.2, ink]],
+      5: [[16.5, 18.5, 8.6, ink], [43.5, 18.5, 8.6, ink], [30, 40, 8.6, red], [16.5, 61.5, 8.6, ink], [43.5, 61.5, 8.6, ink]],
+      6: [[19, 17, 8.4, ink], [41, 17, 8.4, ink], [19, 44, 8.4, red], [41, 44, 8.4, red], [19, 63, 8.4, red], [41, 63, 8.4, red]],
+      7: [[16, 15, 7.6, ink], [30, 22, 7.6, ink], [44, 29, 7.6, ink], [19, 48, 7.6, red], [41, 48, 7.6, red], [19, 65.5, 7.6, red], [41, 65.5, 7.6, red]],
+      8: [[19.5, 14, 7.5, ink], [40.5, 14, 7.5, ink], [19.5, 31.3, 7.5, ink], [40.5, 31.3, 7.5, ink], [19.5, 48.6, 7.5, ink], [40.5, 48.6, 7.5, ink], [19.5, 66, 7.5, ink], [40.5, 66, 7.5, ink]],
+      9: [[13.5, 18, 7.4, ink], [30, 18, 7.4, ink], [46.5, 18, 7.4, ink], [13.5, 40, 7.4, red], [30, 40, 7.4, red], [46.5, 40, 7.4, red], [13.5, 62, 7.4, ink], [30, 62, 7.4, ink], [46.5, 62, 7.4, ink]],
+    };
+    content = rank === 1 ? svgOnePin() : pinLayouts[rank].map(args => svgPin(...args)).join("");
+  } else if (tile < 27) {
+    const stickLayouts = {
+      2: [[30, 22.5, 8.4, 25, ink], [30, 57.5, 8.4, 25, ink]],
+      3: [[30, 21.5, 8.2, 24, ink], [18.5, 57.5, 8.2, 24, ink], [41.5, 57.5, 8.2, 24, ink]],
+      4: [[19, 22.5, 8.2, 25, ink], [41, 22.5, 8.2, 25, ink], [19, 57.5, 8.2, 25, ink], [41, 57.5, 8.2, 25, ink]],
+      5: [[15.5, 22, 7.6, 24, ink], [44.5, 22, 7.6, 24, ink], [30, 40, 7.6, 24, red], [15.5, 58, 7.6, 24, ink], [44.5, 58, 7.6, 24, ink]],
+      6: [[15.5, 22.5, 7.4, 25, ink], [30, 22.5, 7.4, 25, ink], [44.5, 22.5, 7.4, 25, ink], [15.5, 57.5, 7.4, 25, ink], [30, 57.5, 7.4, 25, ink], [44.5, 57.5, 7.4, 25, ink]],
+      7: [[30, 16, 7.2, 19.5, red], [15.5, 40.5, 7.2, 19.5, ink], [30, 40.5, 7.2, 19.5, ink], [44.5, 40.5, 7.2, 19.5, ink], [15.5, 64, 7.2, 19.5, ink], [30, 64, 7.2, 19.5, ink], [44.5, 64, 7.2, 19.5, ink]],
+      8: [[14.5, 22.5, 6.8, 23, ink, 0], [23, 21.5, 6.8, 22, ink, -30], [37, 21.5, 6.8, 22, ink, 30], [45.5, 22.5, 6.8, 23, ink, 0], [14.5, 57.5, 6.8, 23, ink, 0], [23, 58.5, 6.8, 22, ink, 30], [37, 58.5, 6.8, 22, ink, -30], [45.5, 57.5, 6.8, 23, ink, 0]],
+      9: [[15.5, 16.5, 7.1, 19.5, ink], [30, 16.5, 7.1, 19.5, red], [44.5, 16.5, 7.1, 19.5, ink], [15.5, 40, 7.1, 19.5, ink], [30, 40, 7.1, 19.5, red], [44.5, 40, 7.1, 19.5, ink], [15.5, 63.5, 7.1, 19.5, ink], [30, 63.5, 7.1, 19.5, red], [44.5, 63.5, 7.1, 19.5, ink]],
+    };
+    content = rank === 1 ? svgBird() : stickLayouts[rank].map(args => svgStick(...args)).join("");
+  } else if (tile === 33) {
+    content = svgWhiteDragon();
+  } else {
+    const color = tile === 31 ? red : tile === 32 ? green : ink;
+    const glyph = honorGlyphs[tile - 27];
+    const scale = tile === 31 ? ' transform="translate(30 40) scale(0.86 1.12) translate(-30 -40)"' : "";
+    content = `<text x="30" y="54" text-anchor="middle" font-family="${tileFont}" font-size="42" font-weight="800" fill="${color}" stroke="${color}" stroke-width="0.5"${scale}>${glyph}</text>`;
+  }
+  return `<svg class="tile-svg" viewBox="0 0 60 80" aria-hidden="true" focusable="false">${content}</svg>`;
+}
+
+function tileSvgMarkup(tile) {
+  if (!tileSvgCache.has(tile)) tileSvgCache.set(tile, buildTileSvg(tile));
+  return tileSvgCache.get(tile);
+}
 
 function tileFace(tile, options = {}) {
   const sizeClass = options.button ? "" : (options.size ? ` ${options.size}` : " small");
   const node = element(options.button ? "button" : "span", `tile${sizeClass}`);
+  const label = labels[tile] + (options.jing ? `（${options.jing}精）` : "");
   if (options.button) {
     node.type = "button";
     node.setAttribute("aria-pressed", "false");
-    node.setAttribute("aria-label", labels[tile] + (options.jing ? `（${options.jing}精）` : ""));
+    node.setAttribute("aria-label", label);
   } else {
     node.setAttribute("role", "img");
-    node.setAttribute("aria-label", labels[tile] + (options.jing ? `（${options.jing}精）` : ""));
+    node.setAttribute("aria-label", label);
   }
-  const rank = tile % 9 + 1;
-  const face = element("span", tile >= 9 && tile < 27 ? "face pip-face" : "face");
+  const face = element("span", "face");
   face.setAttribute("aria-hidden", "true");
-  if (tile < 9) {
-    face.append(element("span", "rank", rankCharacters[rank - 1]), element("span", "suit", "萬"));
-  } else if (tile < 27) {
-    for (const [row, column] of pipPositions[rank]) {
-      const pip = element("span", "pip");
-      if (tile >= 18) pip.classList.add("bamboo");
-      if (rank === 1) {
-        pip.classList.add("solo", "red");
-      } else {
-        pip.style.gridRow = row;
-        pip.style.gridColumn = column;
-        if (row === 2 && column === 2) pip.classList.add("red");
-        else if (row === 1 && tile < 18) pip.classList.add("green");
-      }
-      face.append(pip);
-    }
-  } else {
-    const color = { 31: " honor-red", 32: " honor-green", 33: " honor-white" }[tile] ?? "";
-    face.append(element("span", "honor" + color, labels[tile]));
-  }
+  face.innerHTML = tileSvgMarkup(tile);
   node.append(face);
   if (options.jing) {
     const tag = element("span", options.jing === "正" ? "jing-tag" : "jing-tag secondary", options.jing);
@@ -312,7 +432,14 @@ function initPracticePicker() {
     });
     return button;
   });
-  options.replaceChildren(...buttons);
+  const split = element("button", "quiet-button topic-choice");
+  split.type = "button";
+  split.append(element("span", null, "拆搭专项"), element("small", null, "麻将学堂 · " + Academy.drills.length + " 题"));
+  split.addEventListener("click", () => {
+    picker.open = false;
+    academyUI.startDrills();
+  });
+  options.replaceChildren(...buttons, split);
 }
 
 function renderQuestion() {
@@ -479,7 +606,12 @@ function renderScoreTotals(container, totals, players) {
 
 function renderScoreTransfers(container, transfers, players) {
   const groups = [];
-  for (const [stage, title] of [["opening", "开局"], ["play", "牌局中"], ["closing", "终局"]]) {
+  for (const [stage, title] of [
+    ["lookback", "开局 · 回头一笑"],
+    ["opening", "开局 · 下精"],
+    ["play", "牌局中"],
+    ["closing", "终局"],
+  ]) {
     const entries = transfers.filter(transfer => transfer.stage === stage);
     if (!entries.length) continue;
     const group = element("section", "score-stage");
@@ -530,6 +662,11 @@ function renderResult(question, tile) {
   const columns = [comparison(`你打的 · ${labels[chosen.discard]}`, chosen, question)];
   if (!correct) columns.push(comparison(`推荐 · ${labels[best.discard]}`, best, question));
   $("#comparisons").replaceChildren(...columns);
+  const course = { entry: "speed", build: "blocks", pairs: "routes", thirteen: "routes", jing: "jing", honors: "jing", waits: "shape" };
+  const lesson = /七对|十三烂/.test(question.topic) ? "routes"
+    : /三元|字牌/.test(question.topic) ? "jing" : course[question.category] ?? "shape";
+  $("#practice-coach").replaceChildren(academyUI.coach(lesson,
+    chosen, correct ? all.find(o => o.discard !== tile && o.total > 0) : best, "practice", question.hand, question.jing));
   $("#result-tip").hidden = !question.tip;
   $("#result-tip").textContent = question.tip ?? "";
   const details = $("#all-discards");
@@ -954,14 +1091,17 @@ const MATCH_MELD_LABELS = {
   bu_kong: "补杠",
 };
 const MATCH_AI_DELAY_MS = 400;
+const MATCH_SERIES_STORAGE_KEY = "ncmj_match_series_v1";
 
 const matchSession = {
   token: 0,
+  series: null,
   state: null,
   seed: null,
   openingSettlement: null,
   finalSettlement: null,
   review: null,
+  reviewHandIndex: null,
   reviewIndex: 0,
   endTab: "settlement",
   liveHintEnabled: true,
@@ -971,6 +1111,110 @@ const matchSession = {
   latestDiscard: null,
   timerId: null,
 };
+
+function setMatchStorageNotice(message) {
+  const el = $("#match-storage-notice");
+  if (!el) return;
+  el.textContent = message || "";
+  el.hidden = !message;
+}
+
+function saveMatchSeries() {
+  if (!matchSession.series) return;
+  const snapshot = MatchPlay.serializeSeries(matchSession.series);
+  if (!snapshot) return;
+  try {
+    window.localStorage.setItem(MATCH_SERIES_STORAGE_KEY, JSON.stringify(snapshot));
+    setMatchStorageNotice("");
+  } catch {
+    try {
+      const trimmed = {
+        ...snapshot,
+        history: snapshot.history.map((item, idx) =>
+          idx < snapshot.history.length - 4 ? { ...item, review: null } : item
+        ),
+      };
+      window.localStorage.setItem(MATCH_SERIES_STORAGE_KEY, JSON.stringify(trimmed));
+      setMatchStorageNotice("本地存储空间紧张，已保留最近 4 把复盘并继续保存大局进度。");
+    } catch {
+      setMatchStorageNotice("浏览器本地存储不可用，当前大局进度仅在本次页面有效。");
+    }
+  }
+}
+
+function loadSavedMatchSeries() {
+  try {
+    const raw = window.localStorage.getItem(MATCH_SERIES_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const restored = MatchPlay.deserializeSeries(parsed, scoringData);
+    if (!restored) {
+      window.localStorage.removeItem(MATCH_SERIES_STORAGE_KEY);
+      setMatchStorageNotice("检测到旧版或损坏的大局存档，已自动开启新一大局。");
+      return null;
+    }
+    return restored;
+  } catch {
+    return null;
+  }
+}
+
+function syncSessionFromSeries(series) {
+  matchSession.series = series;
+  $("#match-opponents").value=series.opponents??"balanced";
+  matchSession.state = series.currentHand?.state ?? null;
+  matchSession.seed = series.currentHand?.seed ?? null;
+  matchSession.openingSettlement = series.currentHand?.openingSettlement ?? null;
+  matchSession.finalSettlement = series.currentHand?.closingSettlement ?? null;
+  matchSession.reviewHandIndex = null;
+  const modeSelect = $("#match-series-mode");
+  if (modeSelect && modeSelect.value !== series.mode) {
+    modeSelect.value = series.mode;
+  }
+  if (series.status !== "playing") {
+    const latestRecord = series.history[series.history.length - 1] ?? null;
+    if (latestRecord?.review && (Array.isArray(latestRecord.review.decisions) || !matchSession.state?.events?.length)) {
+      matchSession.review = latestRecord.review;
+    } else if (matchSession.state?.phase === "ended") {
+      matchSession.review = Diagnosis.review(matchSession.state, {
+        seed: matchSession.seed,
+        scoringTable: scoringData,
+      });
+      if (latestRecord) latestRecord.review = matchSession.review;
+    } else {
+      matchSession.review = null;
+    }
+  } else {
+    matchSession.review = null;
+  }
+}
+
+function formatSeriesRoundLabel(circleNumber, roundNumber, totalSlots, streak = 0) {
+  const base = totalSlots === 1
+    ? "单局练习"
+    : `第 ${circleNumber} 圈 · 第 ${roundNumber}/${totalSlots} 局`;
+  return streak > 0 ? `${base} · 连庄 ×${streak}` : base;
+}
+
+function nextHandTransitionNote(record, series) {
+  const reason = record?.nextDealerReason;
+  if (reason === "series_complete") {
+    return `${MatchPlay.SERIES_MODES[series.mode]?.label ?? "大局"}全部打完，共实打 ${series.history.length} 把。`;
+  }
+  if (reason === "dealer_win_keep") {
+    return `庄家胡牌继续坐庄，不消耗局号（下把仍为第 ${record.roundNumber} 局，连庄 ×${record.streak + 1}）。`;
+  }
+  if (reason === "draw_keep") {
+    return `臭庄保庄，原庄家继续坐庄（下把仍为第 ${record.roundNumber} 局，连庄 ×${record.streak + 1}）。`;
+  }
+  if (reason === "non_dealer_win_rotate") {
+    const nextDealer = (record.dealer + 1) % 4;
+    const nextSlot = record.roundNumber + 1;
+    const nextCircle = Math.floor((nextSlot - 1) / 4) + 1;
+    return `闲家胡牌换庄，下把逆时针轮由${MATCH_SEAT_NAMES[nextDealer]}坐庄，进入第 ${nextCircle} 圈 · 第 ${nextSlot} 局。`;
+  }
+  return "";
+}
 
 function clearMatchTimer() {
   if (matchSession.timerId !== null) {
@@ -1006,54 +1250,145 @@ function describeMatchAction(seat, action) {
   return "";
 }
 
-function startNewMatch() {
+function shouldConfirmSeriesReset() {
+  const series = matchSession.series;
+  if (!series || series.status === "series_ended") return false;
+  if (series.history.length > 0) return true;
+  return Boolean(series.currentHand?.state?.events && series.currentHand.state.events.length > 1);
+}
+
+function startNewMatch({ force = false, mode } = {}) {
+  const modeSelect = $("#match-series-mode");
+  const targetMode = mode || modeSelect?.value || "four_circles";
+  if (!force && shouldConfirmSeriesReset()) {
+    const confirmed = window.confirm("当前大局尚未打完，确定放弃当前进度并新开一大局吗？");
+    if (!confirmed) {
+      if (modeSelect && matchSession.series) modeSelect.value = matchSession.series.mode;
+      return;
+    }
+  }
   clearMatchTimer();
   matchSession.token++;
-  const dealerMode = $("#match-dealer-mode").value;
-  const created = MatchPlay.createMatch({
-    dealerMode,
+  const series = MatchPlay.createSeries({
+    mode: targetMode,
+    opponents: $("#match-opponents").value,
     scoringTable: scoringData,
   });
-  matchSession.state = created.state;
-  matchSession.seed = created.seed;
-  matchSession.openingSettlement = MatchPlay.settleOpening(created.state, scoringData);
-  matchSession.finalSettlement = null;
-  matchSession.review = null;
+  syncSessionFromSeries(series);
   matchSession.reviewIndex = 0;
   matchSession.endTab = "settlement";
   matchSession.liveHintCache = null;
   matchSession.selectedTileId = null;
   matchSession.latestDiscard = null;
-  matchSession.notice = `已开局，${matchSeatLabel(created.state.dealer, created.state.dealer)}先行。`;
-  $("#match-opening-box").open = false;
+  const progress = MatchPlay.getSeriesProgress(series);
+  matchSession.notice = `已新开${progress.modeLabel}，首把随机定庄：${matchSeatLabel(series.dealer, series.dealer)}先行（已结开局下精）。`;
+  $("#match-opening-box").open = true;
+  saveMatchSeries();
   renderMatch();
   scheduleMatchStep();
+  focusMobileTable();
+}
+
+function startNextHandInSeries() {
+  const series = matchSession.series;
+  if (!series || series.status !== "hand_ended") return;
+  clearMatchTimer();
+  matchSession.token++;
+  // The current hand still has its events until the next hand replaces it.
+  const previous = series.currentHand.state;
+  const started = MatchPlay.startNextSeriesHand(series, { scoringTable: scoringData });
+  if (!started.ok) {
+    matchSession.notice = (started.issues || ["无法进入下一把"]).join("；");
+    renderMatch();
+    return;
+  }
+  const record = series.history.at(-1);
+  if (record?.review) record.review.trace = MatchExport.capture(previous);
+  syncSessionFromSeries(series);
+  matchSession.reviewIndex = 0;
+  matchSession.endTab = "settlement";
+  matchSession.liveHintCache = null;
+  matchSession.selectedTileId = null;
+  matchSession.latestDiscard = null;
+  const progress = MatchPlay.getSeriesProgress(series);
+  const roundText = formatSeriesRoundLabel(
+    progress.circleNumber,
+    progress.roundNumber,
+    progress.totalSlots,
+    progress.streak
+  );
+  matchSession.notice = `${roundText}（第 ${progress.handIndex} 把）开局，已依次结算回头一笑与本把下精，${matchSeatLabel(series.dealer, series.dealer)}先行。`;
+  $("#match-opening-box").open = true;
+  saveMatchSeries();
+  renderMatch();
+  scheduleMatchStep();
+  if (compactTable.matches) focusMobileTable();
+  else $("#match-table").scrollIntoView({ block: "start" });
 }
 
 function ensureMatchEndedArtifacts(state) {
-  if (!state || state.phase !== "ended") return;
-  if (!matchSession.finalSettlement) {
-    matchSession.finalSettlement = MatchPlay.settleMatch(state, scoringData);
-  }
-  if (!matchSession.review) {
-    matchSession.review = MatchReview.buildReview(state, {
+  const series = matchSession.series;
+  if (!series || !state || state.phase !== "ended") return;
+  let review = matchSession.review;
+  if (!review || matchSession.reviewHandIndex !== null) {
+    review = Diagnosis.review(state, {
       seed: matchSession.seed,
       scoringTable: scoringData,
     });
-    matchSession.reviewIndex = 0;
-    matchSession.endTab = "settlement";
+  }
+  const finished = MatchPlay.finishSeriesHand(series, scoringData, { review });
+  if (finished.ok) {
+    matchSession.finalSettlement = finished.closingSettlement;
+    matchSession.review = finished.record?.review ?? review;
+    matchSession.reviewHandIndex = null;
+    diagnosisUI.record(finished.record);
+    defenseUI.capture(finished.record,state);
+    trainingUI.collect([finished.record]);
+    if (!finished.alreadyFinished) {
+      progressUI.record(finished.record);
+      matchSession.reviewIndex = 0;
+      matchSession.endTab = "settlement";
+      saveMatchSeries();
+    }
   }
 }
 
 function onEnterMatchView() {
-  if (!matchSession.state) {
-    startNewMatch();
+  if (!matchSession.series) {
+    const saved = loadSavedMatchSeries();
+    if (saved) {
+      syncSessionFromSeries(saved);
+      diagnosisUI.record(saved.history.at(-1));
+      if (saved.status!=="playing") defenseUI.capture(saved.history.at(-1),saved.currentHand.state);
+      trainingUI.collect(saved.history);
+      const progress = MatchPlay.getSeriesProgress(saved);
+      const roundText = formatSeriesRoundLabel(
+        progress.circleNumber,
+        progress.roundNumber,
+        progress.totalSlots,
+        progress.streak
+      );
+      matchSession.notice = saved.status === "series_ended"
+        ? `已恢复上次大局战绩（共完成 ${saved.history.length} 把）。`
+        : `已恢复上次大局进度：${roundText}（第 ${progress.handIndex} 把）。`;
+      matchSession.endTab = saved.status === "series_ended" ? "series" : "settlement";
+      renderMatch();
+      scheduleMatchStep();
+      return;
+    }
+    startNewMatch({ force: true });
     return;
   }
   renderMatch();
   scheduleMatchStep();
 }
 
+const compactTable = window.matchMedia("(max-width: 700px), (max-width: 950px) and (max-height: 500px)");
+function focusMobileTable() {
+  if (!compactTable.matches || $("#match-view").hidden || matchSession.state?.phase==="ended") return;
+  $("#match-opening-box").open=false;
+  $("#match-board").scrollIntoView({block:"start"});
+}
 function applyMatchMove(seat, action) {
   const state = matchSession.state;
   if (!state || state.phase === "ended") return;
@@ -1066,6 +1401,10 @@ function applyMatchMove(seat, action) {
   }
   const text = describeMatchAction(seat, action);
   if (text) matchSession.notice = text;
+  const copySync = MatchPlay.syncSeriesCopyDealer(matchSession.series, scoringData);
+  if (copySync.triggered) {
+    matchSession.notice = `${matchSession.notice} · 触发抄庄，${MATCH_SEAT_NAMES[state.dealer]}各付 5 分（已实时计入总分）`;
+  }
   if (action.type === "discard") {
     matchSession.latestDiscard = { seat, tile: action.tile };
   } else if (action.type !== "pass") {
@@ -1081,11 +1420,25 @@ function applyMatchMove(seat, action) {
   if (seat === 0) matchSession.selectedTileId = null;
   if (state.phase === "ended" && !matchSession.finalSettlement) {
     ensureMatchEndedArtifacts(state);
-    matchSession.notice = state.endResult.type === "hu"
-      ? `${MATCH_SEAT_NAMES[state.endResult.winner]}胡牌，本局结束。`
-      : "可摸区已空，本局臭庄。";
+    const isSeriesDone = matchSession.series?.status === "series_ended";
+    if (state.endResult.type === "hu") {
+      matchSession.notice = isSeriesDone
+        ? `${MATCH_SEAT_NAMES[state.endResult.winner]}胡牌，本场大局全部结束！`
+        : `${MATCH_SEAT_NAMES[state.endResult.winner]}胡牌，本把结束。`;
+    } else {
+      matchSession.notice = isSeriesDone
+        ? "可摸区已空，本把臭庄，本场练习结束。"
+        : "可摸区已空，本把臭庄（庄家继续连庄）。";
+    }
+  } else {
+    saveMatchSeries();
   }
   renderMatch();
+  for (let i=0;i<4;i++) {
+    if (state.discards[i].length>previousDiscards[i]) {
+      $("#match-seat-"+i+" .is-latest")?.classList.add("just-played");
+    }
+  }
   scheduleMatchStep();
 }
 
@@ -1113,7 +1466,7 @@ function scheduleMatchStep() {
       return;
     }
     const view = Match.viewForSeat(matchSession.state, currentSeat);
-    const action = MatchPlay.chooseAction(view);
+    const action = MatchPlay.chooseAction(view,matchSession.series?.opponents);
     if (action) applyMatchMove(currentSeat, action);
   }, MATCH_AI_DELAY_MS);
 }
@@ -1135,33 +1488,142 @@ function renderMatchJingBar(view) {
   );
 }
 
+function renderMatchSeriesBar(series) {
+  const progressEl = $("#match-series-progress");
+  const scoresEl = $("#match-series-scores");
+  if (!series || !progressEl || !scoresEl) return;
+  const progress = MatchPlay.getSeriesProgress(series);
+  const pills = [];
+  const roundText = progress.totalSlots === 1
+    ? "单局练习"
+    : `第 ${progress.circleNumber} 圈 · 第 ${progress.roundNumber}/${progress.totalSlots} 局`;
+  pills.push(element("span", "match-series-pill is-primary", roundText));
+  if (progress.streak > 0) {
+    pills.push(element("span", "match-series-pill is-streak", `连庄 ×${progress.streak}`));
+  }
+  if (progress.handIndex > progress.roundNumber || series.status === "series_ended") {
+    pills.push(element("span", "match-series-pill", `第 ${progress.handIndex} 把`));
+  }
+  if (series.status === "series_ended") {
+    pills.push(element("span", "match-series-pill is-done", "大局已完赛"));
+  }
+  if (series.hasPendingScore) {
+    pills.push(element("span", "match-series-pill is-warn", "含分值待核"));
+  }
+  progressEl.replaceChildren(...pills);
+
+  scoresEl.replaceChildren(...[0, 1, 2, 3].map(seat => {
+    const score = series.totals[seat] ?? 0;
+    const chip = element("div", "match-series-score-chip");
+    if (seat === series.dealer) chip.classList.add("is-dealer");
+    if (score > 0) chip.classList.add("is-pos");
+    else if (score < 0) chip.classList.add("is-neg");
+    const nameEl = element("span", "match-series-score-name");
+    nameEl.append(element("span", null, MATCH_SEAT_NAMES[seat]));
+    if (seat === series.dealer) nameEl.append(element("span", "match-badge", "庄"));
+    const valEl = element("strong", "match-series-score-val", formatSignedPoints(score));
+    chip.append(nameEl, valEl);
+    return chip;
+  }));
+}
+
 function renderOpeningJingBox(state) {
   const opening = matchSession.openingSettlement;
   if (!opening || !opening.ok) {
-    $("#match-opening-summary").textContent = "开局下精：无收付";
+    $("#match-opening-summary").textContent = "开局记分：无收付";
     $("#match-opening-detail").replaceChildren();
     return;
   }
-  const scoresText = opening.openingJingScores
+  const names = [0, 1, 2, 3].map(seat => matchSeatLabel(seat, state.dealer));
+  const formatJingScores = scores => scores
     .map((score, seat) => `${MATCH_SEAT_NAMES[seat]} ${score}分`)
     .join(" · ");
-  $("#match-opening-summary").textContent = `开局下精（${scoresText}）`;
-  const detail = $("#match-opening-detail");
-  if (!opening.transfers.length) {
-    detail.replaceChildren(element("p", "small-print", "四家起手均无下精，本项无收付。"));
-    return;
+  const formatSeatDeltas = totals => totals
+    .map((val, seat) => `${MATCH_SEAT_NAMES[seat]} ${formatSignedPoints(val)}`)
+    .join(" · ");
+
+  const lowerScoresText = formatJingScores(opening.openingJingScores);
+  if (opening.lookback) {
+    const lookbackText = formatJingScores(opening.lookback.jingScores);
+    $("#match-opening-summary").textContent =
+      `开局记分：回头一笑（${lookbackText}） → 下精（${lowerScoresText}）`;
+  } else {
+    $("#match-opening-summary").textContent = `开局下精（${lowerScoresText}）`;
   }
-  const list = element("ul", "match-opening-list");
-  const names = [0, 1, 2, 3].map(seat => matchSeatLabel(seat, state.dealer));
-  list.append(...opening.transfers.map(({ reason, from, to, points }) => {
-    const row = element("li");
-    row.append(
-      element("span", null, reason),
-      element("strong", null, `${names[from]} 付 ${names[to]} ${points} 分`)
+
+  const makeStepCard = ({ badge, title, pair, jingScores, totals, transfers, emptyText }) => {
+    const card = element("div", "match-opening-step");
+    const head = element("div", "match-opening-step-head");
+    const titleWrap = element("div", "match-opening-step-title");
+    if (badge) titleWrap.append(element("span", "match-opening-badge", badge));
+    titleWrap.append(element("strong", null, title));
+    if (pair) {
+      const pairWrap = element("span", "match-opening-pair");
+      pairWrap.append(
+        element("span", null, "正"),
+        tileFace(pair.primary, { size: "mini" }),
+        element("span", null, "副"),
+        tileFace(pair.secondary, { size: "mini" })
+      );
+      titleWrap.append(pairWrap);
+    }
+    head.append(titleWrap);
+    card.append(head);
+
+    const metrics = element("div", "match-opening-metrics");
+    metrics.append(
+      element("span", null, `精分：${formatJingScores(jingScores)}`),
+      element("strong", null, `净分：${formatSeatDeltas(totals)}`)
     );
-    return row;
+    card.append(metrics);
+
+    if (!transfers.length) {
+      card.append(element("p", "match-opening-empty", emptyText));
+    } else {
+      const list = element("ul", "match-opening-list");
+      list.append(...transfers.map(({ reason, from, to, points }) => {
+        const row = element("li");
+        row.append(
+          element("span", null, reason),
+          element("strong", null, `${names[from]} 付 ${names[to]} ${points} 分`)
+        );
+        return row;
+      }));
+      card.append(list);
+    }
+    return card;
+  };
+
+  const detail = $("#match-opening-detail");
+  const cards = [];
+  if (opening.lookback) {
+    cards.push(makeStepCard({
+      badge: "第一步",
+      title: "回头一笑（上把上精）",
+      pair: opening.lookback.upperJing,
+      jingScores: opening.lookback.jingScores,
+      totals: opening.lookback.totals,
+      transfers: opening.lookback.transfers,
+      emptyText: "四家起手均无上一把上精，回头一笑无收付。",
+    }));
+  }
+  cards.push(makeStepCard({
+    badge: opening.lookback ? "第二步" : "开局",
+    title: "本把下精",
+    pair: opening.lower?.lowerJing ?? state.opening.lowerJing,
+    jingScores: opening.openingJingScores,
+    totals: opening.lower?.totals ?? opening.totals,
+    transfers: opening.lower?.transfers ?? opening.transfers,
+    emptyText: "四家起手均无本把下精，本项无收付。",
   }));
-  detail.replaceChildren(list);
+  if (opening.lookback) {
+    const foot = element("p", "match-opening-total", `开局合计净分：${formatSeatDeltas(opening.totals)}（已实时计入大局总分）`);
+    cards.push(foot);
+  } else {
+    const foot = element("p", "match-opening-total", "以上下精分已实时计入大局总分。");
+    cards.push(foot);
+  }
+  detail.replaceChildren(...cards);
 }
 
 function renderMeldGroup(meld, upperJing) {
@@ -1180,9 +1642,22 @@ function renderSeatPanel(seat, view, nextSeat) {
   const head = element("div", "match-seat-head");
   const nameWrap = element("span", "match-seat-name");
   nameWrap.append(element("span", null, MATCH_SEAT_NAMES[seat]));
+  if (seat && matchSession.series?.opponents!=="balanced") {
+    const style=MatchPlay.seatStyle(matchSession.series?.opponents,seat);
+    nameWrap.append(element("span","opponent-style",MatchPlay.styles[style]));
+  }
   if (seat === view.dealer) nameWrap.append(element("span", "match-badge", "庄"));
   if (isActive) nameWrap.append(element("span", "match-badge turn", "行动"));
-  head.append(nameWrap, element("span", "match-seat-count", `手牌 ${view.handCounts[seat]} 张`));
+  const rightMeta = element("span", "match-seat-meta");
+  if (matchSession.series) {
+    const seatTotal = matchSession.series.totals[seat] ?? 0;
+    const scoreTag = element("span", "match-seat-score", formatSignedPoints(seatTotal));
+    if (seatTotal > 0) scoreTag.classList.add("is-pos");
+    else if (seatTotal < 0) scoreTag.classList.add("is-neg");
+    rightMeta.append(scoreTag);
+  }
+  rightMeta.append(element("span", "match-seat-count", `手牌 ${view.handCounts[seat]} 张`));
+  head.append(nameWrap, rightMeta);
 
   const nodes = [head];
   const seatMelds = view.melds[seat];
@@ -1253,6 +1728,7 @@ function orderedHumanHand(view) {
 
 function renderHumanHandAndActions(view, nextSeat) {
   const canDiscard = view.phase === "turn" && nextSeat === 0;
+  const updateRisk = defenseUI.live(view, canDiscard && matchSession.liveHintEnabled);
   const { tiles, drawnId } = orderedHumanHand(view);
   if (!tiles.some(item => item.id === matchSession.selectedTileId)) {
     matchSession.selectedTileId = null;
@@ -1266,6 +1742,10 @@ function renderHumanHandAndActions(view, nextSeat) {
   buttonsWrap.replaceChildren();
   let discardBtn = null;
 
+  const last=matchSession.latestDiscard;
+  const incoming=view.pending ? MATCH_SEAT_NAMES[view.pending.fromSeat]+"来牌 "+labels[view.pending.tile] :
+    last ? MATCH_SEAT_NAMES[last.seat]+"打出 "+labels[last.tile] : "";
+  if (compactTable.matches && incoming) $("#match-hand-meta").textContent=incoming;
   const updateTurnSelectionUI = () => {
     const selectedObj = tiles.find(item => item.id === matchSession.selectedTileId);
     for (const child of $("#match-hand").children) {
@@ -1273,10 +1753,17 @@ function renderHumanHandAndActions(view, nextSeat) {
       child.setAttribute("aria-pressed", String(isSelected));
     }
     if (canDiscard) {
+      updateRisk(selectedObj?.tile);
       hint.textContent = selectedObj
         ? `已选 ${labels[selectedObj.tile]}，点击「确认出牌」打出。`
         : "请点选一张手牌打出，或执行当前可用的杠／胡操作。";
-      if (discardBtn) discardBtn.disabled = !selectedObj;
+      if (discardBtn) {
+        discardBtn.disabled = !selectedObj;
+        if (compactTable.matches) {
+          discardBtn.textContent=selectedObj?"确认打 "+labels[selectedObj.tile]:"确认出牌";
+          hint.textContent=selectedObj?"已选 "+labels[selectedObj.tile]+" · 再点取消":"点选手牌，再确认出牌";
+        }
+      }
     }
   };
 
@@ -1385,76 +1872,184 @@ function renderHumanHandAndActions(view, nextSeat) {
       buttonsWrap.append(button);
     }
   }
+  if (matchSession.liveHintEnabled && view.phase==="discard_response" && MatchOdds.actions(view).length>1) {
+    const compare=element("button","quiet-button","推演取舍");
+    compare.type="button";
+    compare.onclick=()=>defenseUI.response(view);
+    buttonsWrap.append(compare);
+  }
 }
 
 function renderMatchSettlement(state, settlement) {
   const section = $("#match-settlement");
-  if (!settlement) {
+  const series = matchSession.series;
+  if (!settlement || !series) {
     section.hidden = true;
     $("#match-review").hidden = true;
+    $("#match-series-panel").hidden = true;
     return;
   }
   section.hidden = false;
+  const latestRecord = series.history[series.history.length - 1] ?? null;
   const reviewCount = matchSession.review?.ok ? matchSession.review.items.length : 0;
   $("#match-tab-review").textContent = `关键复盘（${reviewCount}）`;
+  $("#match-tab-series").textContent = series.status === "series_ended"
+    ? `大局总结（${series.history.length} 把）`
+    : `大局战绩（${series.history.length} 把）`;
+
+  trainingTools.local(series);
   const showingReview = matchSession.endTab === "review";
-  $("#match-tab-settlement").setAttribute("aria-selected", String(!showingReview));
+  diagnosisUI.strip(matchSession.review, matchSession.reviewHandIndex ?? latestRecord?.handIndex);
+  defenseUI.strip(matchSession.reviewHandIndex===null ? latestRecord :
+    series.history.find(h=>h.handIndex===matchSession.reviewHandIndex));
+  const showingSeries = matchSession.endTab === "series";
+  const showingSettlement = !showingReview && !showingSeries;
+  $("#match-tab-settlement").setAttribute("aria-selected", String(showingSettlement));
   $("#match-tab-review").setAttribute("aria-selected", String(showingReview));
-  $("#match-settlement-panel").hidden = showingReview;
+  $("#match-tab-series").setAttribute("aria-selected", String(showingSeries));
+  $("#match-tab-series").classList.toggle("is-highlight", series.status === "series_ended" && !showingSeries);
+  $("#match-settlement-panel").hidden = !showingSettlement;
+
+  const restartBtn = $("#match-restart");
+  if (series.status === "hand_ended" && series.nextHandPlan) {
+    const plan = series.nextHandPlan;
+    if (plan.reason === "dealer_win_keep") {
+      restartBtn.textContent = `进入下一把（${MATCH_SEAT_NAMES[plan.dealer]}连庄 · 第 ${plan.slotIndex + 1} 局） →`;
+    } else if (plan.reason === "draw_keep") {
+      restartBtn.textContent = `进入下一把（臭庄保庄 · 第 ${plan.slotIndex + 1} 局） →`;
+    } else {
+      const nextCircle = Math.floor(plan.slotIndex / 4) + 1;
+      restartBtn.textContent = `进入第 ${nextCircle} 圈 · 第 ${plan.slotIndex + 1} 局 →`;
+    }
+  } else if (series.status === "series_ended" && !showingSeries) {
+    restartBtn.textContent = "查看大局总结 →";
+  } else {
+    restartBtn.textContent = "新开一大局 ↻";
+  }
+
   if (!settlement.ok) {
-    $("#match-settlement-tag").textContent = "单局结算";
+    $("#match-settlement-tag").textContent = "本把结算";
     $("#match-settlement-title").textContent = "未能生成结算明细";
     $("#match-settlement-summary").textContent = (settlement.issues || ["结算数据异常"]).join("；");
     $("#match-pending-alert").hidden = true;
+    $("#match-closing-totals").replaceChildren();
     $("#match-score-totals").replaceChildren();
+    $("#match-hand-stage-summary").replaceChildren();
     $("#match-jing-breakdown").replaceChildren();
     $("#match-score-transfers").replaceChildren();
     $("#match-reveal-hands").replaceChildren();
+    renderMatchReview(matchSession.review, showingReview);
+    renderMatchSeriesPanel(series, showingSeries);
     return;
   }
+
   const players = [0, 1, 2, 3].map(seat => matchSeatLabel(seat, state.dealer));
+  const progress = MatchPlay.getSeriesProgress(series);
+  const roundPrefix = formatSeriesRoundLabel(
+    latestRecord?.circleNumber ?? progress.circleNumber,
+    latestRecord?.roundNumber ?? progress.roundNumber,
+    progress.totalSlots,
+    latestRecord?.streak ?? progress.streak
+  );
+  const transitionText = nextHandTransitionNote(latestRecord, series);
+
   if (settlement.endType === "hu") {
     const { winner, method, source, pattern, winningTile } = settlement.win;
-    $("#match-settlement-tag").textContent = "胡牌终局 · 单局结算";
+    $("#match-settlement-tag").textContent = `${roundPrefix} · 第 ${latestRecord?.handIndex ?? progress.handIndex} 把 · 胡牌终局`;
     if (method === "draw") {
       $("#match-settlement-title").textContent = `${MATCH_SEAT_NAMES[winner]}自摸 · ${pattern}`;
-      $("#match-settlement-summary").textContent = winningTile !== null
-        ? `胡牌张为 ${labels[winningTile]}，以下汇总开局下精、局中抄庄与终局胡牌/上精收付。`
-        : "以下汇总开局下精、局中抄庄与终局胡牌/上精收付。";
+      const tileNote = winningTile !== null ? `胡牌张为 ${labels[winningTile]}。` : "";
+      $("#match-settlement-summary").textContent = `${tileNote}${transitionText}`;
     } else if (method === "rob_kong") {
       $("#match-settlement-title").textContent = `${MATCH_SEAT_NAMES[winner]}抢杠胡 · ${pattern}`;
-      $("#match-settlement-summary").textContent = `${MATCH_SEAT_NAMES[source]}补杠 ${labels[winningTile]} 被抢胡。`;
+      $("#match-settlement-summary").textContent = `${MATCH_SEAT_NAMES[source]}补杠 ${labels[winningTile]} 被抢胡。${transitionText}`;
     } else {
       $("#match-settlement-title").textContent = `${MATCH_SEAT_NAMES[winner]}胡牌 · ${pattern}`;
-      $("#match-settlement-summary").textContent = `${MATCH_SEAT_NAMES[source]}点炮 ${labels[winningTile]}，以下为本局全部分项收付。`;
+      $("#match-settlement-summary").textContent = `${MATCH_SEAT_NAMES[source]}点炮 ${labels[winningTile]}。${transitionText}`;
     }
   } else {
-    $("#match-settlement-tag").textContent = "臭庄终局 · 单局结算";
-    $("#match-settlement-title").textContent = "本局臭庄（可摸区已空）";
-    $("#match-settlement-summary").textContent = "无胡牌分，按已确认规则结算开局下精、局中抄庄（若发生）与终局上精。";
+    $("#match-settlement-tag").textContent = `${roundPrefix} · 第 ${latestRecord?.handIndex ?? progress.handIndex} 把 · 臭庄终局`;
+    $("#match-settlement-title").textContent = "本把臭庄（可摸区已空）";
+    $("#match-settlement-summary").textContent = `无胡牌分，终局结算上精。${transitionText}`;
   }
 
   const pendingAlert = $("#match-pending-alert");
   if (settlement.win?.scorePending) {
     pendingAlert.hidden = false;
-    pendingAlert.textContent = `分值待核：${settlement.win.pendingReason}。下方净分与收付已照常计入已确认的开局下精、抄庄与终局上精。`;
+    pendingAlert.textContent = `分值待核：${settlement.win.pendingReason}。已确认的回头一笑、下精、抄庄与上精已照常计入总分，可继续下一把。`;
   } else {
     pendingAlert.hidden = true;
     pendingAlert.textContent = "";
   }
 
-  renderScoreTotals($("#match-score-totals"), settlement.totals, players);
+  $("#match-closing-caption").textContent = settlement.endType === "hu"
+    ? "本把终局得分（胡牌分 + 上精分）"
+    : "本把终局得分（臭庄 · 仅上精分）";
+  renderScoreTotals($("#match-closing-totals"), settlement.totals, players);
+
+  $("#match-cumulative-caption").textContent = series.hasPendingScore
+    ? "大局累计总分（含分值待核项）"
+    : "大局累计总分";
+  renderScoreTotals($("#match-score-totals"), series.totals, players);
+
+  const stageSummary = $("#match-hand-stage-summary");
+  if (latestRecord) {
+    const rows = [];
+    if (latestRecord.prevUpperJing) {
+      rows.push(["开局回头一笑", latestRecord.lookbackTotals]);
+    }
+    rows.push(["开局下精", latestRecord.openingLowerTotals]);
+    if (latestRecord.copyDealer) {
+      rows.push(["局中抄庄", latestRecord.copyDealerTotals]);
+    }
+    rows.push([settlement.endType === "hu" ? "终局（胡牌+上精）" : "终局（上精）", latestRecord.closingWinAndJingTotals]);
+    rows.push(["本把合计", latestRecord.handTotals, true]);
+
+    const table = element("table", "match-stage-table");
+    const thead = element("thead");
+    const headRow = element("tr");
+    headRow.append(element("th", null, "本把分项"), ...[0, 1, 2, 3].map(seat => element("th", null, MATCH_SEAT_NAMES[seat])));
+    thead.append(headRow);
+    const tbody = element("tbody");
+    for (const [label, vec, isTotal] of rows) {
+      const tr = element("tr", isTotal ? "is-total" : null);
+      tr.append(element("td", null, label), ...vec.map(val => {
+        const td = element("td", null, formatSignedPoints(val));
+        if (val > 0) td.classList.add("is-pos");
+        else if (val < 0) td.classList.add("is-neg");
+        return td;
+      }));
+      tbody.append(tr);
+    }
+    table.append(thead, tbody);
+    stageSummary.replaceChildren(table);
+  } else {
+    stageSummary.replaceChildren();
+  }
 
   const jingSummary = $("#match-jing-breakdown");
-  const openLine = settlement.openingJingScores.map((score, seat) => `${MATCH_SEAT_NAMES[seat]} ${score}`).join("、");
+  const openingScores = matchSession.openingSettlement?.openingJingScores ?? [0, 0, 0, 0];
+  const openLine = openingScores.map((score, seat) => `${MATCH_SEAT_NAMES[seat]} ${score}`).join("、");
   const closeLine = settlement.closingJingScores.map((score, seat) => `${MATCH_SEAT_NAMES[seat]} ${score}`).join("、");
-  jingSummary.replaceChildren(
-    element("span", null, `开局下精：${openLine}`),
-    element("span", null, `终局上精：${closeLine}`),
-    element("span", null, settlement.copyDealer ? "抄庄：已触发（庄家各付 5 分）" : "抄庄：未触发")
+  const jingItems = [];
+  if (matchSession.openingSettlement?.lookback) {
+    const lbLine = matchSession.openingSettlement.lookback.jingScores
+      .map((score, seat) => `${MATCH_SEAT_NAMES[seat]} ${score}`).join("、");
+    jingItems.push(element("span", null, `回头一笑精分：${lbLine}`));
+  }
+  jingItems.push(
+    element("span", null, `开局下精分：${openLine}`),
+    element("span", null, `终局上精分：${closeLine}`),
+    element("span", null, series.currentHand?.copyDealerApplied ? "抄庄：已触发（庄家各付 5 分）" : "抄庄：未触发")
   );
+  jingSummary.replaceChildren(...jingItems);
 
-  renderScoreTransfers($("#match-score-transfers"), settlement.transfers, players);
+  const combinedTransfers = [
+    ...(matchSession.openingSettlement?.transfers ?? []),
+    ...(series.currentHand?.copyDealerTransfers ?? []),
+    ...(settlement.transfers ?? []),
+  ];
+  renderScoreTransfers($("#match-score-transfers"), combinedTransfers, players);
   $("#match-score-details").open = true;
 
   const reveal = $("#match-reveal-hands");
@@ -1465,7 +2060,11 @@ function renderMatchSettlement(state, settlement) {
     const roleNote = settlement.endType === "hu" && settlement.win.winner === seat ? " · 胡家" : "";
     head.append(
       element("span", null, `${players[seat]}${roleNote}`),
-      element("span", null, `终局上精 ${settlement.closingJingScores[seat]} 分 · 净分 ${formatSignedPoints(settlement.totals[seat])}`)
+      element(
+        "span",
+        null,
+        `上精 ${settlement.closingJingScores[seat]} 分 · 终局 ${formatSignedPoints(settlement.totals[seat])} · 累计 ${formatSignedPoints(series.totals[seat])}`
+      )
     );
     const tilesRow = element("div", "match-reveal-tiles");
     const seatMelds = state.endResult.melds[seat];
@@ -1482,6 +2081,136 @@ function renderMatchSettlement(state, settlement) {
     return card;
   }));
   renderMatchReview(matchSession.review, showingReview);
+  renderMatchSeriesPanel(series, showingSeries);
+}
+
+function renderMatchSeriesPanel(series, visible = true) {
+  const panel = $("#match-series-panel");
+  if (!panel) return;
+  if (!series || !visible) {
+    panel.hidden = true;
+    return;
+  }
+  panel.hidden = false;
+  const progress = MatchPlay.getSeriesProgress(series);
+  const history = series.history || [];
+
+  const banner = $("#match-series-banner");
+  banner.className = `match-series-banner${series.status === "series_ended" ? " is-complete" : ""}`;
+  const bannerText = series.status === "series_ended"
+    ? `${progress.modeLabel}已全部完成！共打满 ${progress.totalSlots} 个庄位、实打 ${history.length} 把。${series.hasPendingScore ? "（含分值待核项）" : ""}`
+    : `${progress.modeLabel}进行中：已完成 ${history.length} 把，当前位于第 ${progress.circleNumber} 圈 · 第 ${progress.roundNumber}/${progress.totalSlots} 局。`;
+  banner.textContent = bannerText;
+
+  const winCounts = [0, 0, 0, 0];
+  const selfDrawCounts = [0, 0, 0, 0];
+  let drawHands = 0;
+  let streakHands = 0;
+  for (const rec of history) {
+    if (rec.streak > 0) streakHands++;
+    if (rec.endType !== "hu") {
+      drawHands++;
+    } else if (rec.winSummary && Number.isInteger(rec.winSummary.winner)) {
+      winCounts[rec.winSummary.winner]++;
+      if (rec.winSummary.method === "draw") selfDrawCounts[rec.winSummary.winner]++;
+    }
+  }
+
+  const ranking = [0, 1, 2, 3]
+    .map(seat => ({ seat, total: series.totals[seat] ?? 0, wins: winCounts[seat], selfDraws: selfDrawCounts[seat] }))
+    .sort((left, right) => right.total - left.total || left.seat - right.seat);
+
+  let lastScore = null;
+  let currentRank = 0;
+  $("#match-series-ranking").replaceChildren(...ranking.map((entry, idx) => {
+    if (entry.total !== lastScore) {
+      currentRank = idx + 1;
+      lastScore = entry.total;
+    }
+    const card = element("div", `match-rank-card${entry.seat === 0 ? " is-self" : ""}${currentRank === 1 ? " is-first" : ""}`);
+    const head = element("div", "match-rank-head");
+    head.append(
+      element("span", "match-rank-pos", `第 ${currentRank} 名`),
+      element("strong", null, MATCH_SEAT_NAMES[entry.seat])
+    );
+    const scoreEl = element("div", "match-rank-score", formatSignedPoints(entry.total));
+    if (entry.total > 0) scoreEl.classList.add("is-pos");
+    else if (entry.total < 0) scoreEl.classList.add("is-neg");
+    const metaEl = element("div", "match-rank-meta", `胡牌 ${entry.wins} 次 · 自摸 ${entry.selfDraws} 次`);
+    card.append(head, scoreEl, metaEl);
+    return card;
+  }));
+
+  const statsEl = $("#match-series-stats");
+  statsEl.replaceChildren(
+    element("span", null, `局制：${progress.modeLabel}`),
+    element("span", null, `实打把数：${history.length} 把`),
+    element("span", null, `连庄/保庄把数：${streakHands} 把`),
+    element("span", null, `臭庄：${drawHands} 把`),
+    element("span", null, `你的胡牌：${winCounts[0]} 次`)
+  );
+
+  const ledgerEl = $("#match-series-ledger");
+  if (!history.length) {
+    ledgerEl.replaceChildren(element("p", "small-print", "暂无已完成的对局流水。"));
+    return;
+  }
+
+  const list = element("div", "match-ledger-list");
+  list.append(...history.map(record => {
+    const card = element("article", "match-ledger-card");
+    const top = element("div", "match-ledger-top");
+    const roundBadge = formatSeriesRoundLabel(
+      record.circleNumber,
+      record.roundNumber,
+      series.totalSlots,
+      record.streak
+    );
+    let outcomeText = "臭庄";
+    if (record.endType === "hu" && record.winSummary) {
+      const { winner, method, pattern, scorePending } = record.winSummary;
+      const verb = method === "draw" ? "自摸" : method === "rob_kong" ? "抢杠胡" : "胡";
+      outcomeText = `${MATCH_SEAT_NAMES[winner]}${verb} · ${pattern}${scorePending ? "（待核）" : ""}`;
+    }
+    const titleBox = element("div", "match-ledger-title");
+    titleBox.append(
+      element("strong", null, `第 ${record.handIndex} 把 · ${roundBadge}`),
+      element("span", "match-ledger-outcome", `庄：${MATCH_SEAT_NAMES[record.dealer]} · ${outcomeText}`)
+    );
+    top.append(titleBox);
+
+    if (record.review?.ok) {
+      const count = record.review.items?.length ?? 0;
+      const btn = element("button", "quiet-button match-ledger-review-btn", `复盘（${count}）`);
+      btn.type = "button";
+      btn.addEventListener("click", () => {
+        matchSession.review = record.review;
+        matchSession.reviewHandIndex = record.handIndex;
+        matchSession.reviewIndex = 0;
+        matchSession.endTab = "review";
+        renderMatchSettlement(matchSession.state, matchSession.finalSettlement);
+      });
+      top.append(btn);
+    }
+    card.append(top);
+
+    const fmtVec = vec => vec.map((val, seat) => `${MATCH_SEAT_NAMES[seat]}${formatSignedPoints(val)}`).join(" / ");
+    const rows = element("div", "match-ledger-rows");
+    if (record.prevUpperJing) {
+      rows.append(element("div", "match-ledger-row", `回头一笑：${fmtVec(record.lookbackTotals)}`));
+    }
+    rows.append(element("div", "match-ledger-row", `下精：${fmtVec(record.openingLowerTotals)}`));
+    if (record.copyDealer) {
+      rows.append(element("div", "match-ledger-row", `抄庄：${fmtVec(record.copyDealerTotals)}`));
+    }
+    rows.append(
+      element("div", "match-ledger-row", `终局（胡+上精）：${fmtVec(record.closingWinAndJingTotals)}`),
+      element("div", "match-ledger-row is-emphasis", `本把合计：${fmtVec(record.handTotals)} · 累计：${fmtVec(record.cumulativeTotalsAfter)}`)
+    );
+    card.append(rows);
+    return card;
+  }));
+  ledgerEl.replaceChildren(list);
 }
 
 function renderLiveTurnHint(view, nextSeat) {
@@ -1708,7 +2437,7 @@ function renderDualColumn(title, subtitle, sideData, mode, upperJing, isTable) {
   return col;
 }
 
-function renderDualAnalysisSection(dual, upperJing) {
+function renderDualAnalysisSection(dual, upperJing, hand, hasDiagnosis) {
   const box = element("div", "match-review-block");
   const heading = dual.mode === "multishanten"
     ? `${formatShantenStage(dual.shanten)}留搭双视角复核`
@@ -1729,6 +2458,11 @@ function renderDualAnalysisSection(dual, upperJing) {
     renderDualColumn("纯理论应该怎么打", "仅扣除本座手牌、本座副露与上下翻牌", dual.theory, dual.mode, upperJing, false),
     renderDualColumn("结合场况应该怎么打", "额外扣除四家牌河、对手副露与待响应牌", dual.table, dual.mode, upperJing, true)
   );
+  const lesson = dual.diverged ? "wall" : dual.highScoreRoute ? "value" :
+    dual.mode === "tenpai" ? "shape" : dual.mode === "ishanten" ? "speed" : "blocks";
+  const actual = dual.table.actualOption;
+  const alternative = dual.table.options.find(o => o.discard !== actual?.discard);
+  if (!hasDiagnosis) box.append(academyUI.coach(lesson, actual, alternative, "match", hand, upperJing.primary));
   box.append(grid);
   return box;
 }
@@ -1804,6 +2538,30 @@ function renderMatchReview(review, visible = true) {
     return;
   }
   section.hidden = false;
+
+  const banner = $("#match-review-hand-banner");
+  if (banner) {
+    if (matchSession.reviewHandIndex !== null && matchSession.series) {
+      const rec = matchSession.series.history.find(item => item.handIndex === matchSession.reviewHandIndex);
+      banner.hidden = false;
+      const label = rec
+        ? `正在回看历史复盘：第 ${rec.handIndex} 把（${formatSeriesRoundLabel(rec.circleNumber, rec.roundNumber, matchSession.series.totalSlots, rec.streak)}）`
+        : `正在回看第 ${matchSession.reviewHandIndex} 把复盘`;
+      const backBtn = element("button", "quiet-button", "返回大局战绩");
+      backBtn.type = "button";
+      backBtn.addEventListener("click", () => {
+        matchSession.reviewHandIndex = null;
+        const latest = matchSession.series?.history?.[matchSession.series.history.length - 1];
+        if (latest?.review) matchSession.review = latest.review;
+        matchSession.endTab = "series";
+        renderMatchSettlement(matchSession.state, matchSession.finalSettlement);
+      });
+      banner.replaceChildren(element("span", null, label), backBtn);
+    } else {
+      banner.hidden = true;
+      banner.replaceChildren();
+    }
+  }
 
   const items = review.items || [];
   const summaryEl = $("#match-review-summary");
@@ -1939,8 +2697,18 @@ function renderMatchReview(review, visible = true) {
     detailEl.append(huBox);
   }
 
+  const decision = review.decisions?.find?.(row => row?.seq === current.eventSeq);
+  if (current.analysis?.meld || current.analysis?.hu) {
+    titleGroup.append(element("p",null,"决策评分 · 暂不评分。原选"+formatReviewAction(current.actualAction,snapshot)+
+      "，当时可选 "+summarizeLegalActions(snapshot.legalActions).join("、")+"。吃碰杠或过胡缺少同条件的净收益比较。"));
+  }
+  if (Diagnosis.validRow(decision)) {
+    const grade = defenseUI.grade(decision);
+    titleGroup.append(element("p",null,"舍牌评分 v1 · "+grade.label+"。"+grade.detail));
+    detailEl.append(diagnosisUI.reviewBlock(decision));
+  }
   if (current.analysis.dual) {
-    detailEl.append(renderDualAnalysisSection(current.analysis.dual, upperJing));
+    detailEl.append(renderDualAnalysisSection(current.analysis.dual, upperJing, snapshot.hand.map(item => item.tile), Diagnosis.validRow(decision)));
   } else if (current.analysis.discard) {
     detailEl.append(renderReviewDiscardSection(current.analysis.discard, upperJing));
   }
@@ -1957,6 +2725,10 @@ function renderMatchReview(review, visible = true) {
     if (current.analysis.meld.canDiscard) optNames.push("直接出牌");
     meldBox.append(element("p", "match-review-text", `当时可行方案：${optNames.join(" / ")}。实际选择：${formatReviewAction(current.actualAction, snapshot)}。`));
     detailEl.append(meldBox);
+  }
+
+  if (!Diagnosis.validRow(decision) && !current.analysis.dual && (current.analysis.hu || current.analysis.meld)) {
+    detailEl.append(academyUI.coach(current.analysis.hu ? "value" : "defend", null, null, "match"));
   }
 
   const tableDetails = element("details", "match-review-table-details");
@@ -1998,6 +2770,16 @@ function renderMatch() {
   const view = Match.viewForSeat(state, 0);
   const nextSeat = MatchPlay.nextResponderSeat(state);
 
+  const profile=matchSession.series?.opponents??"balanced";
+  $("#opponent-note").textContent=({
+    basic:"入门电脑看对子和邻张，碰非精牌，不主动吃牌。",
+    balanced:"均衡电脑会比较听口、牌形与吃碰收益。可随时换对手，下一次行动生效。",
+    attack:"进攻电脑更常吃碰，适合练习看副露。",
+    careful:"稳健电脑减少吃碰，在中后盘更重视危险牌。",
+    mixed:"下家偏进攻，对家打均衡，上家偏稳健。"
+  })[profile]+(profile==="balanced"?"":" 推演可选续打风格，风险以均衡模型为基准，入门桌前中段另作校准。");
+  $("#match-table").classList.toggle("in-play",view.phase!=="ended");
+  renderMatchSeriesBar(matchSession.series);
   renderMatchJingBar(view);
   $("#match-wall-count").textContent = `可摸余牌 ${view.liveWallCount} 张`;
   $("#match-turn-badge").textContent = view.phase === "ended"
@@ -2015,24 +2797,66 @@ function renderMatch() {
   renderMatchSettlement(state, matchSession.finalSettlement);
 }
 
+const academyUI = createAcademyUI();
+const diagnosisUI = createDiagnosisUI();
+const progressUI = createProgressUI();
+const defenseUI = createDefenseUI();
+const trainingUI = createMatchTrainingUI();
+const trainingTools = createTrainingTools();
+$("#show-academy").addEventListener("click", () => academyUI.home());
 initPracticePicker();
 loadMistakes();
 $("#show-practice").addEventListener("click", showPractice);
 $("#show-analysis").addEventListener("click", () => showView("analysis"));
 $("#show-mistakes").addEventListener("click", showMistakes);
+const online = initOnline();
+$("#show-online").addEventListener("click", () => showView("online"));
 $("#show-match").addEventListener("click", () => showView("match"));
-$("#match-start").addEventListener("click", startNewMatch);
-$("#match-restart").addEventListener("click", startNewMatch);
+$("#match-start").addEventListener("click", () => startNewMatch());
+$("#match-opponents").addEventListener("change",event=>{
+  if (!matchSession.series) return;
+  matchSession.series.opponents=event.target.value;
+  saveMatchSeries();
+  renderMatch();
+});
+$("#match-series-mode").addEventListener("change", event => {
+  startNewMatch({ mode: event.target.value });
+});
+$("#match-restart").addEventListener("click", () => {
+  if (matchSession.series?.status === "hand_ended") {
+    startNextHandInSeries();
+  } else if (matchSession.series?.status === "series_ended" && matchSession.endTab !== "series") {
+    matchSession.endTab = "series";
+    renderMatchSettlement(matchSession.state, matchSession.finalSettlement);
+  } else {
+    startNewMatch({ force: true });
+  }
+});
 $("#match-live-hint-toggle").addEventListener("change", event => {
   matchSession.liveHintEnabled = event.target.checked;
   renderMatch();
 });
+function resetMatchReviewToLatest() {
+  if (matchSession.reviewHandIndex !== null && matchSession.series) {
+    matchSession.reviewHandIndex = null;
+    const latest = matchSession.series.history[matchSession.series.history.length - 1];
+    if (latest?.review) matchSession.review = latest.review;
+    matchSession.reviewIndex = 0;
+  }
+}
 $("#match-tab-settlement").addEventListener("click", () => {
+  resetMatchReviewToLatest();
   matchSession.endTab = "settlement";
   renderMatchSettlement(matchSession.state, matchSession.finalSettlement);
 });
 $("#match-tab-review").addEventListener("click", () => {
+  resetMatchReviewToLatest();
   matchSession.endTab = "review";
+  renderMatchSettlement(matchSession.state, matchSession.finalSettlement);
+});
+$("#match-tab-series").addEventListener("click", () => {
+  resetMatchReviewToLatest();
+  matchSession.endTab = "series";
   renderMatchSettlement(matchSession.state, matchSession.finalSettlement);
 });
 $("#match-review-prev").addEventListener("click", () => {
@@ -2051,3 +2875,10 @@ $("#mistakes-practice").addEventListener("click", () => {
   $("#show-practice").focus();
 });
 renderQuestion();
+if ($("#training-pack")) {
+  document.title = "南昌麻将 · 个人实战重练";
+  $(".brand-detail").textContent = "个人重练";
+  showMistakes();
+}
+
+if (/^#room=\d{6}$/.test(location.hash)) showView("online");

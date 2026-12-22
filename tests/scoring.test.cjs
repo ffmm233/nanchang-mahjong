@@ -135,3 +135,21 @@ test("三道计分示例的假设能胡，结算与手算一致", () => {
     }, expected[index]);
   });
 });
+
+test("回头一笑独立结算，支持 0 至 12 分且不与本把下精合并冲关", () => {
+  // 回头一笑 3 分 + 下精 3 分：各自独立霸王精（3×2=6），不合并为 6 分冲关
+  const separated = checkTotals(
+    { dealer: 0, lookbackJing: [3, 0, 0, 0], openingJing: [3, 0, 0, 0] },
+    [36, -12, -12, -12]
+  );
+  assert(separated.some(entry => entry.stage === "lookback" && entry.reason.includes("回头一笑")));
+  assert(separated.some(entry => entry.stage === "opening" && entry.reason.includes("下精")));
+  assert(!separated.some(entry => entry.reason.includes("冲关")));
+
+  // 上一把上精可在本把起手出现全部 4 正 4 副（12 精分），支持霸王冲关
+  const maxLookback = checkTotals(
+    { dealer: 2, lookbackJing: [0, 12, 0, 0] },
+    [-216, 648, -216, -216]
+  );
+  assert(maxLookback.every(entry => entry.stage === "lookback" && entry.reason.includes("霸王冲关")));
+});
